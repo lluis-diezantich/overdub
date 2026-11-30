@@ -1,0 +1,31 @@
+// Small inline icons, drawn with the text colour.
+const PATHS = {
+  play: '<path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/>',
+  pause:
+    '<rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/>',
+  record: '<circle cx="12" cy="12" r="7" fill="currentColor"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
+  // A metronome: body, pendulum and weight.
+  click:
+    '<path d="M8.5 3.5h7l3.5 17h-14z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 17l4.5-10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="14.6" cy="11.2" r="1.6" fill="currentColor"/>',
+  // Four beats, the first one accented: a bar of clicks before recording.
+  countIn:
+    '<rect x="3.5" y="5" width="3" height="14" rx="1" fill="currentColor"/><rect x="9" y="10" width="3" height="9" rx="1" fill="currentColor"/><rect x="14.5" y="10" width="3" height="9" rx="1" fill="currentColor"/><rect x="20" y="10" width="3" height="9" rx="1" fill="currentColor" transform="translate(-1 0)"/>',
+  settings:
+    '<circle cx="12" cy="12" r="6.2" fill="none" stroke="currentColor" stroke-width="3.6" stroke-dasharray="3.1 1.76"/><circle cx="12" cy="12" r="4.4" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+}
+
+export function icon(name) {
+  const span = document.createElement('span')
+  span.className = 'icon'
+  span.setAttribute('aria-hidden', 'true')
+  span.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20">${PATHS[name]}</svg>`
+  return span
+}
+
+// Show `name` on an icon button and give it the matching accessible name and tooltip.
+export function setIcon(button, name, label) {
+  button.replaceChildren(icon(name))
+  button.setAttribute('aria-label', label)
+  button.title = label
+}

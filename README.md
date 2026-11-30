@@ -17,7 +17,7 @@ Projects are saved in `data/` next to the code. Use `--data <folder>` to keep th
 ## Using it
 
 1. **Calibrate first** (in Chrome). Open **Calibrate delay**, plug in wired headphones, hold one next to the microphone and press **Start**. This measures how late the laptop records what it plays, and every new take is shifted by that amount.
-2. Create a project, set the tempo and the click. To play along with a song or a click track, press **Import audio…** (or drop an MP3, WAV, M4A or FLAC file on the timeline): it becomes a new track.
+2. Create a project, set the tempo and the click (the metronome button turns it on and off, the knob next to it sets its volume, and the bars button turns the count-in on and off). To play along with a song or a click track, press **Import audio…** (or drop an MP3, WAV, M4A or FLAC file on the timeline): it becomes a new track.
 3. Pick a track (or add one) and press **Record** (or **R**). With count-in on, you get one bar of clicks first; the other tracks play in your headphones from the playhead. Press **Stop** (or **Space**) when done.
    Recording on a track that already has something adds to it: put the playhead where you want to play (later on, or over a part to redo) and record. Only the stretch you record is replaced; the rest stays.
 4. **Space** plays and pauses, **Enter** goes back to the start. **M** mutes a track, **S** solos it; the knob sets its volume (drag up or down, Shift for fine steps, double-click for 100%). Click the project name at the top to rename it. **Settings** holds the delay fine-tune.

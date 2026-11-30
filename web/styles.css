@@ -684,3 +684,47 @@ details.more[open] summary {
 .knob.active .knob-value {
   display: block;
 }
+
+.icon {
+  display: inline-flex;
+}
+
+button.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 8px 12px;
+}
+
+.transport button.icon-button {
+  min-width: 64px;
+  padding: 10px 16px;
+}
+
+.transport button.icon-button .icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.click-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: flex-end;
+}
+
+button.toggle-icon {
+  color: var(--muted);
+}
+
+button.toggle-icon.on {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+details.more summary {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 10px;
+}

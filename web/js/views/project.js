@@ -8,6 +8,7 @@ import { Player } from '../player.js'
 import { VideoGrid } from '../video-grid.js'
 import { COLORS, TimelineView } from '../timeline-view.js'
 import { knob } from '../knob.js'
+import { icon, setIcon } from '../icons.js'
 import { ExportPanel } from '../export-panel.js'
 import { showMenu } from '../menu.js'
 import { clipIndexAt, joinNext, nextInTake, removeClip, restoreWhole, sortClips, splitClip } from '../edits.js'
@@ -59,10 +60,12 @@ export async function projectView(root, projectId) {
   const preview = h('video.preview', { muted: true, autoplay: true, playsInline: true })
   const meter = h('div.meter-fill')
   const deviceList = h('ul.devices')
-  const recordButton = h('button.record', { onclick: () => toggleRecording(), disabled: true }, 'Record')
+  const recordButton = h('button.record.icon-button', { onclick: () => toggleRecording(), disabled: true })
+  setIcon(recordButton, 'record', 'Record (R)')
   const clock = h('span.clock', '0:00')
   const where = h('span.where')
-  const playButton = h('button', { onclick: () => togglePlay() }, 'Play')
+  const playButton = h('button.icon-button', { onclick: () => togglePlay() })
+  setIcon(playButton, 'play', 'Play (Space)')
   const tracksEl = h('div.heads')
   const exportPanel = new ExportPanel(projectId, () => state.data)
   exportPanel.el.hidden = true
@@ -167,7 +170,7 @@ export async function projectView(root, projectId) {
       })
       recording = { trackId, playAt, from }
       grid.render(state.data, trackId)
-      recordButton.textContent = 'Stop'
+      setIcon(recordButton, 'stop', 'Stop (Space)')
       recordButton.classList.add('on')
       playButton.disabled = true
     } catch (e) {
@@ -185,7 +188,7 @@ export async function projectView(root, projectId) {
     player.seek(startedFrom)
     playButton.disabled = false
     grid.render(state.data)
-    recordButton.textContent = 'Record'
+    setIcon(recordButton, 'record', 'Record (R)')
     recordButton.classList.remove('on')
     recordButton.disabled = true
     try {
@@ -228,7 +231,7 @@ export async function projectView(root, projectId) {
       else if (player.position >= projectLength(state.data)) player.seek(0)
       player.play(state.data, player.position, playOptions())
     }
-    playButton.textContent = player.isPlaying ? 'Pause' : 'Play'
+    setIcon(playButton, player.isPlaying ? 'pause' : 'play', player.isPlaying ? 'Pause (Space)' : 'Play (Space)')
   }
 
   function seek(t) {
@@ -456,7 +459,7 @@ export async function projectView(root, projectId) {
     if (player.isPlaying && !recording && !loop?.active && pos > projectLength(state.data) + 0.3) {
       player.stop()
       player.seek(projectLength(state.data))
-      playButton.textContent = 'Play'
+      setIcon(playButton, 'play', 'Play (Space)')
     }
     frame = requestAnimationFrame(tick)
   }
@@ -502,37 +505,29 @@ export async function projectView(root, projectId) {
           SIGNATURES.map((s) => h('option', { value: s, selected: s === p.timeSignature.join('/') }, s)),
         ),
       ),
-      field(
-        'Click',
-        h('input', {
-          type: 'checkbox',
-          checked: p.click.enabled,
-          onchange: (e) => edit((d) => (d.click.enabled = e.target.checked)),
-        }),
-      ),
-      field(
-        'Click volume',
-        h('input', {
-          type: 'range',
-          min: 0,
+      h(
+        'div.click-controls',
+        toggle('click', p.click.enabled ? 'Click on' : 'Click off', p.click.enabled, () =>
+          edit((d) => (d.click.enabled = !d.click.enabled)),
+        ),
+        knob(h('div', { onchange: (e) => edit((d) => (d.click.volume = e.target.value)) }), {
+          value: p.click.volume,
           max: 1,
           step: 0.05,
-          value: p.click.volume,
-          onchange: (e) => edit((d) => (d.click.volume = Number(e.target.value))),
+          reset: 0.7,
+          label: 'Click volume',
         }),
-      ),
-      field(
-        'Count-in',
-        h('input', {
-          type: 'checkbox',
-          checked: p.click.countIn,
-          onchange: (e) => edit((d) => (d.click.countIn = e.target.checked)),
-        }),
+        toggle(
+          'countIn',
+          p.click.countIn ? 'Count-in on: one bar of clicks before recording' : 'Count-in off',
+          p.click.countIn,
+          () => edit((d) => (d.click.countIn = !d.click.countIn)),
+        ),
       ),
       h(
         'details.more',
         { open: settingsOpen, ontoggle: (e) => (settingsOpen = e.target.open) },
-        h('summary', 'Settings'),
+        h('summary', { 'aria-label': 'Settings', title: 'Settings' }, icon('settings')),
         h(
           'div.more-panel',
           field(
@@ -550,6 +545,12 @@ export async function projectView(root, projectId) {
       ),
     )
     if (document.activeElement !== title) title.value = p.name
+  }
+
+  function toggle(name, label, on, onclick) {
+    const button = h(`button.icon-button.toggle-icon${on ? '.on' : ''}`, { 'aria-pressed': String(on), onclick })
+    setIcon(button, name, label)
+    return button
   }
 
   function renderTracks() {
