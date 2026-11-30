@@ -120,7 +120,7 @@ test('move and trim takes on the timeline, with undo and redo', async ({ page, r
   await page.mouse.click(box.x + 150, lane)
   await page.keyboard.press('Delete')
   await expect(page.locator('.track')).toHaveAttribute('data-state', 'empty')
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.keyboard.press('ControlOrMeta+z')
   // The trimmed take is 4.8 s long.
   await expect(page.locator('.track')).toHaveAttribute('title', /^0:05/)
 
@@ -173,7 +173,7 @@ test('import an audio file as a new track, and undo it', async ({ page }) => {
   await page.getByLabel('Tempo').press('Tab')
   await expect(page.getByLabel('Tempo')).toHaveValue('100')
 
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.keyboard.press('ControlOrMeta+z')
   await expect(page.locator('.track')).toHaveCount(0)
 })
 
@@ -216,7 +216,7 @@ test('split a take, delete and join pieces, and loop playback', async ({ page, r
   await page.mouse.down()
   await page.mouse.move(box.x + 120, box.y + 10, { steps: 5 })
   await page.mouse.up()
-  await expect(page.getByRole('button', { name: 'Loop' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(canvas).toHaveAttribute('data-loop', 'on')
   await page.keyboard.press(' ')
   await page.waitForTimeout(3500)
   const seconds = await page.locator('.clock').textContent()
@@ -224,13 +224,12 @@ test('split a take, delete and join pieces, and loop playback', async ({ page, r
   await page.keyboard.press(' ')
 
   // One click on the loop turns it off and on; a double-click removes it.
-  const loopButton = page.getByRole('button', { name: 'Loop' })
   await page.mouse.click(box.x + 84, box.y + 10)
-  await expect(loopButton).toHaveAttribute('aria-pressed', 'false')
+  await expect(canvas).toHaveAttribute('data-loop', 'off')
   await page.mouse.click(box.x + 84, box.y + 10)
-  await expect(loopButton).toHaveAttribute('aria-pressed', 'true')
+  await expect(canvas).toHaveAttribute('data-loop', 'on')
   await page.mouse.dblclick(box.x + 84, box.y + 10)
-  await expect(loopButton).toBeDisabled()
+  await expect(canvas).toHaveAttribute('data-loop', 'none')
 })
 
 test('T splits at the playhead and Delete removes the clicked piece', async ({ page, request }) => {

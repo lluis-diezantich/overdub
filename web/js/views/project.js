@@ -86,18 +86,6 @@ export async function projectView(root, projectId) {
     if (!exportPanel.el.hidden && !exportMenu.contains(e.target)) showExport(false)
   }
   document.addEventListener('pointerdown', closeExport)
-  const loopButton = h(
-    'button',
-    {
-      onclick: () => toggleLoop(),
-      disabled: true,
-      'aria-pressed': 'false',
-      title: 'Drag on the ruler to make a loop (L)',
-    },
-    'Loop',
-  )
-  const undoButton = h('button', { onclick: () => step('undo'), title: 'Undo (⌘Z)' }, 'Undo')
-  const redoButton = h('button', { onclick: () => step('redo'), title: 'Redo (⇧⌘Z)' }, 'Redo')
   const timeline = new TimelineView({
     project: () => state.data,
     position: () => player.heardPosition(),
@@ -113,6 +101,7 @@ export async function projectView(root, projectId) {
     onSelect: (trackId, mode) => select(trackId, mode),
     onClips: (changes) => moveClips(changes),
   })
+  timeline.canvas.dataset.loop = 'none'
   const settingsEl = h('div.settings')
   let blocked = false
 
@@ -388,9 +377,8 @@ export async function projectView(root, projectId) {
 
   function setLoop(next) {
     loop = next
-    loopButton.disabled = !loop
-    loopButton.classList.toggle('on', Boolean(loop?.active))
-    loopButton.setAttribute('aria-pressed', String(Boolean(loop?.active)))
+    // The loop is drawn on the ruler; this is for tests and assistive tech.
+    timeline.canvas.dataset.loop = loop ? (loop.active ? 'on' : 'off') : 'none'
     if (player.isPlaying && !recording) {
       const pos = player.currentPosition()
       player.play(state.data, loop?.active && (pos < loop.start || pos >= loop.end) ? loop.start : pos, playOptions())
@@ -458,8 +446,6 @@ export async function projectView(root, projectId) {
       timeline.follow(pos)
     }
     timeline.draw()
-    undoButton.disabled = !state.history.canUndo || Boolean(recording)
-    redoButton.disabled = !state.history.canRedo || Boolean(recording)
     if (player.isPlaying && !recording && !loop?.active && pos > projectLength(state.data) + 0.3) {
       player.stop()
       player.seek(projectLength(state.data))
@@ -775,11 +761,6 @@ export async function projectView(root, projectId) {
             },
           }),
         ),
-        undoButton,
-        redoButton,
-        loopButton,
-        h('button', { onclick: () => timeline.zoom(1 / 1.5), title: 'Zoom out' }, '−'),
-        h('button', { onclick: () => timeline.zoom(1.5), title: 'Zoom in' }, '+'),
       ),
       h(
         'div.timeline',
