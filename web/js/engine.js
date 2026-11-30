@@ -10,8 +10,17 @@ export class Engine {
     this.capture = null
   }
 
+  // Playback alone doesn't need the microphone.
+  async ensure() {
+    this.ready ??= this.setup(SAMPLE_RATE)
+    await this.ready
+    if (this.ctx.state !== 'running') await this.ctx.resume()
+    return this.ctx
+  }
+
   async open(stream, rate = SAMPLE_RATE) {
-    if (!this.ctx) await this.setup(rate)
+    this.ready ??= this.setup(rate)
+    await this.ready
     this.source?.disconnect()
     try {
       this.source = this.ctx.createMediaStreamSource(stream)
@@ -33,6 +42,13 @@ export class Engine {
     this.node.port.onmessage = ({ data }) => this.message(data)
     // The node must be connected to the output to keep running; its output is silent.
     this.node.connect(this.ctx.destination)
+    this.master = this.ctx.createGain()
+    this.master.connect(this.ctx.destination)
+  }
+
+  // How long after a sound is scheduled it is actually heard.
+  get outputDelay() {
+    return (this.ctx.outputLatency || 0) + (this.ctx.baseLatency || 0)
   }
 
   async close() {
@@ -41,6 +57,7 @@ export class Engine {
     this.ctx = null
     this.node = null
     this.source = null
+    this.ready = null
   }
 
   get rate() {

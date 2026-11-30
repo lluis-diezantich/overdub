@@ -123,3 +123,98 @@ test('recording format prefers WebM, then MP4', () => {
     'video/mp4',
   )
 })
+
+import {
+  clipSchedule,
+  gridLayout,
+  gridTracks,
+  isAudible,
+  projectLength,
+  takeTimeAt,
+  videoCorrection,
+} from './playback.js'
+
+const clip = { start: 2, offset: 0.5, length: null }
+
+test('a clip starting later waits, then plays to the end of the take', () => {
+  assert.deepEqual(clipSchedule(clip, 10.5, 0), { delay: 2, offset: 0.5, length: 10 })
+})
+
+test('starting inside a clip skips into the take', () => {
+  assert.deepEqual(clipSchedule(clip, 10.5, 5), { delay: 0, offset: 3.5, length: 7 })
+  assert.deepEqual(clipSchedule({ ...clip, length: 4 }, 10.5, 5), { delay: 0, offset: 3.5, length: 1 })
+})
+
+test('a clip that has ended is not played', () => {
+  assert.equal(clipSchedule(clip, 10.5, 12), null)
+})
+
+test('the video time follows the clip and is empty outside it', () => {
+  assert.equal(takeTimeAt(clip, 10.5, 3), 1.5)
+  assert.equal(takeTimeAt(clip, 10.5, 1.9), null)
+  assert.equal(takeTimeAt(clip, 10.5, 12), null)
+})
+
+const take = (hasVideo = true, duration = 10) => ({
+  id: 'k',
+  clips: [{ start: 0, offset: 0, length: null }],
+  info: { status: 'ready', hasVideo, duration },
+})
+const track = (id, fields = {}) => ({
+  id,
+  muted: false,
+  solo: false,
+  gridSlot: 0,
+  activeTakeId: 'k',
+  takes: [take()],
+  ...fields,
+})
+
+test('mute and solo decide what is heard', () => {
+  const tracks = [track('a'), track('b', { muted: true }), track('c')]
+  assert.deepEqual(
+    tracks.map((t) => isAudible(t, tracks)),
+    [true, false, true],
+  )
+  tracks[2].solo = true
+  assert.deepEqual(
+    tracks.map((t) => isAudible(t, tracks)),
+    [false, false, true],
+  )
+})
+
+test('the grid shows audible tracks with video, in grid order', () => {
+  const tracks = [
+    track('a', { gridSlot: 2 }),
+    track('b', { gridSlot: 0 }),
+    track('c', { muted: true, gridSlot: 1 }),
+    track('d', { gridSlot: 3, takes: [take(false)] }),
+    track('e', { gridSlot: 4, takes: [{ ...take(), info: { status: 'processing' } }] }),
+  ]
+  assert.deepEqual(
+    gridTracks(tracks).map((t) => t.id),
+    ['b', 'a'],
+  )
+})
+
+test('grid sizes for 1 to 8 tiles', () => {
+  assert.deepEqual(
+    [1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
+      const { cols, rows } = gridLayout(n)
+      return `${cols}x${rows}`
+    }),
+    ['1x1', '2x1', '2x2', '2x2', '3x2', '3x2', '4x2', '4x2'],
+  )
+})
+
+test('project length is the end of the last active clip', () => {
+  const later = track('b', { takes: [{ ...take(true, 5), clips: [{ start: 8, offset: 1, length: null }] }] })
+  assert.equal(projectLength({ tracks: [track('a'), later] }), 12)
+})
+
+test('small video drift is corrected by speed, large drift by seeking', () => {
+  assert.deepEqual(videoCorrection(0.002), { seek: false, rate: 1 })
+  assert.deepEqual(videoCorrection(0.02), { seek: false, rate: 0.96 })
+  assert.deepEqual(videoCorrection(-0.04), { seek: false, rate: 1.05 })
+  assert.equal(videoCorrection(0.2).seek, true)
+})

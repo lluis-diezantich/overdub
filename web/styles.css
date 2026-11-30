@@ -86,7 +86,6 @@ button.record {
   background: var(--rec);
   border-color: var(--rec);
   color: #fff;
-  min-width: 200px;
 }
 
 button.record.on {
@@ -260,16 +259,101 @@ button.record.on {
   color: var(--muted);
 }
 
-.take-preview {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  width: 100%;
+button.toggle {
+  width: 40px;
+  padding: 6px 0;
+  font-weight: 600;
 }
 
-.take-preview video {
-  width: 240px;
-  border-radius: 6px;
+button.toggle.on {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: #1a1407;
+}
+
+button.toggle.solo.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0d1512;
+}
+
+.volume {
+  width: 120px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.grid {
+  display: grid;
+  gap: 4px;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.grid.empty::after {
+  content: 'Recorded takes with video will show here.';
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.tile {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: #0b0c0e;
+}
+
+.tile video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.tile.idle video {
+  opacity: 0.25;
+}
+
+.tile .label {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  font-size: 0.8rem;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.55);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.time {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.where {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.transport .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+}
+
+.transport button.big {
+  min-width: 120px;
 }
 
 .steps li {

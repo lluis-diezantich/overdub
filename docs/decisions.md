@@ -61,3 +61,11 @@ Browsers don't say what kind of device is in use, only its name, so the app chec
 ## D15 — Record only in Chrome; Firefox can do everything else (2026-11-30, accepted)
 
 Measured on the laptop with wired headphones: Chrome's delay was 72.4–72.6 ms over five calibrations. Firefox's kept drifting while the microphone was open, by about 0.1–0.3 ms per second, from a different starting point after each reload (91.1 → 83.0 ms over 60 s in one session, 82.7 → 80.4 ms in another, 91.4 → 76.6 ms in a third), while the delay Firefox itself reports stayed at 15.1 ms. A take could be off by over 10 ms and drift during the take, so a saved calibration can't fix it. The likely cause is that the built-in microphone and the headphone jack are separate audio devices, and Firefox keeps adjusting its buffering between them. Recording and calibration are therefore only offered in Chrome; in Firefox the Record and Calibrate buttons are disabled with an explanation, and projects can still be opened, played, edited and exported. Acceptance criterion 7 is narrowed to match. Untested alternative: a macOS Aggregate Device that combines the microphone and headphones into one device.
+
+## D16 — Videos follow the audio clock, nudged by speed or a seek (2026-11-30, accepted)
+
+Audio is the master: every take is decoded to an `AudioBuffer` and started on the same `AudioContext` at the same instant. Each video is muted and checked against the position being heard (the context time minus the output delay) on every animation frame. Drift under 5 ms is left alone, up to 80 ms is corrected by changing the playback speed by up to 5%, and beyond that by seeking. Each video learns how long its seeks take and aims that far ahead, so a seek doesn't land late. The grid shows exactly the tracks that would be exported: audible tracks whose active take has video, in grid order.
+
+## D17 — Whole takes are decoded into memory for playback (2026-11-30, accepted)
+
+Decoding every take up front makes starting, stopping and seeking instant and sample-accurate, at about 11 MB per minute of mono take (twice that for stereo imports). Eight 5-minute takes need about 460 MB, which a Mac laptop handles. Streaming from disk would only be worth it for much longer projects.

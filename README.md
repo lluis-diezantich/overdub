@@ -4,7 +4,7 @@ A local app for recording music in layers with video: record a part, record the 
 
 Runs on a Mac laptop, using the built-in camera, built-in microphone and wired headphones. Everything stays on your computer.
 
-**Status:** early. Projects, recording a take with video, conversion and delay calibration work. Playback, the timeline, export and import are still to come.
+**Status:** early. Projects, delay calibration, recording takes with video (over earlier ones), and playing all tracks together in a video grid with mute, solo and volume work. The timeline (trim, move, undo), export and import are still to come.
 
 ## Setup
 
@@ -18,7 +18,8 @@ Projects are saved in `data/` next to the code. Use `--data <folder>` to keep th
 
 1. **Calibrate first** (in Chrome). Open **Calibrate delay**, plug in wired headphones, hold one next to the microphone and press **Start**. This measures how late the laptop records what it plays, and every new take is shifted by that amount.
 2. Create a project, set the tempo and the click.
-3. Press **Record** (or **R**). With count-in on, you get one bar of clicks first. Press **Stop** (or **Space**) when done.
+3. Pick a track (or add one) and press **Record** (or **R**). With count-in on, you get one bar of clicks first; the other tracks play in your headphones from the playhead. Press **Stop** (or **Space**) when done.
+4. **Space** plays and pauses, **Enter** goes back to the start. **M** mutes a track, **S** solos it.
 
 **Record in Chrome.** Firefox can open, play, edit and export projects, but its recording delay drifts by several milliseconds, so recording is turned off there.
 

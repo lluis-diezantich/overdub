@@ -2,7 +2,10 @@ import { api } from '../api.js'
 import { h, toast } from '../dom.js'
 import { checkInput, checkOutput, openStream, outputLabel } from '../devices.js'
 import { Engine } from '../engine.js'
-import { formatTime } from '../music.js'
+import { formatTime, position as barBeat } from '../music.js'
+import { activeTake, projectLength } from '../playback.js'
+import { Player } from '../player.js'
+import { VideoGrid } from '../video-grid.js'
 import { browserFamily, ONLY_IN_CHROME, RECORDING_BROWSER } from '../calibration.js'
 import { newTrack, ProjectState } from '../project-state.js'
 import { TakeRecorder } from '../recorder.js'
@@ -18,13 +21,19 @@ export async function projectView(root, projectId) {
   let recorder = null
   let recording = null
   let selectedTrack = state.data.tracks[0]?.id ?? null
-  let timer = null
+  let frame = null
+  const player = new Player(engine, (takeId) => api.takeUrl(projectId, takeId, 'audio'))
+  const grid = new VideoGrid((takeId) => api.takeUrl(projectId, takeId, 'video'))
+  const volumeOverrides = {}
 
   const preview = h('video.preview', { muted: true, autoplay: true, playsInline: true })
   const meter = h('div.meter-fill')
   const deviceList = h('ul.devices')
   const recordButton = h('button.big.record', { onclick: () => toggleRecording(), disabled: true }, 'Record')
   const clock = h('span.clock', '0:00')
+  const where = h('span.where')
+  const playButton = h('button.big', { onclick: () => togglePlay() }, 'Play')
+  const startButton = h('button', { onclick: () => toStart(), title: 'Back to the start (Enter)' }, '⏮ Start')
   const tracksEl = h('div.tracks')
   const settingsEl = h('div.settings')
   let blocked = false
@@ -76,12 +85,18 @@ export async function projectView(root, projectId) {
         await state.change((p) => p.tracks.push(track))
         selectedTrack = track.id
       }
+      player.stop()
+      const trackId = selectedTrack
       recorder = new TakeRecorder(engine, stream)
-      const { playAt } = await recorder.start(state.data)
-      recording = { trackId: selectedTrack, playAt }
+      const { playAt } = await recorder.start(state.data, {
+        from: player.position,
+        onPlay: (at, from) => player.play(state.data, from, { at, exclude: trackId }),
+      })
+      recording = { trackId, playAt }
+      grid.render(state.data, trackId)
       recordButton.textContent = 'Stop'
       recordButton.classList.add('on')
-      timer = setInterval(() => (clock.textContent = formatTime(Math.max(0, engine.now - playAt))), 200)
+      playButton.disabled = true
     } catch (e) {
       toast(e.message, 'error')
     } finally {
@@ -92,7 +107,11 @@ export async function projectView(root, projectId) {
   async function stopRecording() {
     const { trackId } = recording
     recording = null
-    clearInterval(timer)
+    const startedFrom = player.playing?.from ?? player.position
+    player.stop()
+    player.seek(startedFrom)
+    playButton.disabled = false
+    grid.render(state.data)
     recordButton.textContent = 'Record'
     recordButton.classList.remove('on')
     recordButton.disabled = true
@@ -119,6 +138,41 @@ export async function projectView(root, projectId) {
     } finally {
       recordButton.disabled = blocked
     }
+  }
+
+  async function togglePlay() {
+    if (recording) return
+    if (player.isPlaying) {
+      player.stop()
+      grid.pause()
+    } else {
+      await engine.ensure()
+      if (player.position >= projectLength(state.data)) player.seek(0)
+      player.play(state.data, player.position)
+    }
+    playButton.textContent = player.isPlaying ? 'Pause' : 'Play'
+  }
+
+  function toStart() {
+    if (recording) return
+    const wasPlaying = player.isPlaying
+    player.stop()
+    player.seek(0)
+    if (wasPlaying) player.play(state.data, 0)
+  }
+
+  function tick() {
+    const pos = player.heardPosition()
+    grid.sync(pos, player.isPlaying)
+    clock.textContent = formatTime(pos)
+    const { bar, beat } = barBeat(pos, state.data)
+    where.textContent = `Bar ${bar}, beat ${beat}`
+    if (player.isPlaying && !recording && pos > projectLength(state.data) + 0.3) {
+      player.stop()
+      player.seek(projectLength(state.data))
+      playButton.textContent = 'Play'
+    }
+    frame = requestAnimationFrame(tick)
   }
 
   function watch(takeId) {
@@ -206,27 +260,59 @@ export async function projectView(root, projectId) {
 
   function renderTracks() {
     const p = state.data
+    const update = (track, mutate) => edit((d) => mutate(d.tracks.find((t) => t.id === track.id)))
     tracksEl.replaceChildren(
       ...p.tracks.map((track) => {
         const active = track.takes.find((k) => k.id === track.activeTakeId)
         const info = active?.info
         return h(
           `div.track${track.id === selectedTrack ? '.selected' : ''}`,
-          { onclick: () => ((selectedTrack = track.id), renderTracks()) },
+          { onclick: () => ((selectedTrack = track.id), renderTracks()), dataset: { track: track.id } },
           h('input.track-name', {
             value: track.name,
-            onchange: (e) => edit((d) => (d.tracks.find((t) => t.id === track.id).name = e.target.value)),
+            'aria-label': 'Track name',
+            onchange: (e) => update(track, (t) => (t.name = e.target.value)),
+          }),
+          h(
+            `button.toggle${track.muted ? '.on' : ''}`,
+            {
+              title: 'Mute',
+              'aria-pressed': String(track.muted),
+              onclick: () => update(track, (t) => (t.muted = !t.muted)),
+            },
+            'M',
+          ),
+          h(
+            `button.toggle.solo${track.solo ? '.on' : ''}`,
+            {
+              title: 'Solo',
+              'aria-pressed': String(track.solo),
+              onclick: () => update(track, (t) => (t.solo = !t.solo)),
+            },
+            'S',
+          ),
+          h('input.volume', {
+            type: 'range',
+            min: 0,
+            max: 1.5,
+            step: 0.01,
+            value: track.volume,
+            'aria-label': 'Volume',
+            oninput: (e) => {
+              volumeOverrides[track.id] = Number(e.target.value)
+              player.updateMix(state.data, volumeOverrides)
+            },
+            onchange: (e) => update(track, (t) => (t.volume = Number(e.target.value))),
           }),
           track.takes.length > 1 &&
             h(
               'select',
-              { onchange: (e) => edit((d) => (d.tracks.find((t) => t.id === track.id).activeTakeId = e.target.value)) },
+              { 'aria-label': 'Take', onchange: (e) => update(track, (t) => (t.activeTakeId = e.target.value)) },
               track.takes.map((k, i) =>
                 h('option', { value: k.id, selected: k.id === track.activeTakeId }, `Take ${i + 1}`),
               ),
             ),
           h('span.take-status', info ? statusText(info) : 'Empty'),
-          info?.status === 'ready' && takePreview(active),
         )
       }),
       h('button', { onclick: () => addTrack() }, '+ Add track'),
@@ -240,15 +326,6 @@ export async function projectView(root, projectId) {
     return info.status === 'uploading' ? 'Uploading…' : 'Converting…'
   }
 
-  function takePreview(take) {
-    const url = (kind) => api.takeUrl(projectId, take.id, kind)
-    return h(
-      'div.take-preview',
-      take.info.hasVideo && h('video', { src: url('video'), controls: true, muted: true, preload: 'metadata' }),
-      h('audio', { src: url('audio'), controls: true, preload: 'none' }),
-    )
-  }
-
   async function addTrack() {
     const track = newTrack(state.data.tracks)
     if (track.gridSlot < 0) return toast('A project can have up to 8 tracks.', 'error')
@@ -258,8 +335,14 @@ export async function projectView(root, projectId) {
   }
 
   function render() {
+    for (const key of Object.keys(volumeOverrides)) delete volumeOverrides[key]
     renderSettings()
     renderTracks()
+    if (!recording) grid.render(state.data)
+    player.updateMix(state.data)
+    player.load(state.data)
+    const hasAudio = state.data.tracks.some((t) => activeTake(t))
+    playButton.disabled = !hasAudio || Boolean(recording)
   }
 
   function onKey(e) {
@@ -267,9 +350,13 @@ export async function projectView(root, projectId) {
     if (e.key === 'r' && !recording && !e.metaKey && !e.ctrlKey) {
       e.preventDefault()
       toggleRecording()
-    } else if (e.key === ' ' && recording) {
+    } else if (e.key === ' ') {
       e.preventDefault()
-      stopRecording()
+      if (recording) stopRecording()
+      else togglePlay()
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      toStart()
     }
   }
 
@@ -280,13 +367,23 @@ export async function projectView(root, projectId) {
       settingsEl,
       h(
         'div.stage',
-        h('div.camera', preview, h('div.meter', meter), deviceList),
-        h('div.transport', recordButton, clock, h('p.hint', 'R to record, Space to stop')),
+        grid.el,
+        h(
+          'div.side',
+          h('div.camera', preview, h('div.meter', meter), deviceList),
+          h(
+            'div.transport',
+            h('div.time', clock, where),
+            h('div.buttons', startButton, playButton, recordButton),
+            h('p.hint', 'Space play/pause · R record · Enter back to start'),
+          ),
+        ),
       ),
       tracksEl,
     ),
   )
   render()
+  frame = requestAnimationFrame(tick)
   document.addEventListener('keydown', onKey)
   for (const track of state.data.tracks)
     for (const take of track.takes) if (['uploading', 'processing'].includes(take.info?.status)) watch(take.id)
@@ -299,7 +396,9 @@ export async function projectView(root, projectId) {
   return () => {
     document.removeEventListener('keydown', onKey)
     watching.clear()
-    clearInterval(timer)
+    cancelAnimationFrame(frame)
+    player.stop()
+    grid.pause()
     recorder?.metronome?.stop()
     stream?.getTracks().forEach((t) => t.stop())
     engine.close()

@@ -1,0 +1,61 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const DIR = 'e2e/.data/fixtures'
+
+// A recording like the browser makes: a WebM whose audio is the captured audio, starting 0.2 s in.
+function files() {
+  const capture = join(DIR, 'capture.wav')
+  const recording = join(DIR, 'recording.webm')
+  if (!existsSync(recording)) {
+    mkdirSync(DIR, { recursive: true })
+    const ff = (...args) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args])
+    ff('-f', 'lavfi', '-i', 'anoisesrc=d=6:c=pink:r=48000:a=0.1', '-ac', '1', '-c:a', 'pcm_f32le', capture)
+    ff(
+      ...['-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=30:d=6.2', '-i', capture],
+      ...['-af', 'adelay=200', '-c:v', 'libvpx', '-b:v', '300k', '-c:a', 'libopus', recording],
+    )
+  }
+  return { capture: readFileSync(capture), recording: readFileSync(recording) }
+}
+
+const id = () => [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, '0')).join('')
+
+// Create a project with `count` tracks, each with one converted take, through the API.
+export async function projectWithTakes(request, count) {
+  const { capture, recording } = files()
+  let project = await (await request.post('/api/projects', { data: { name: 'Fixture' } })).json()
+  const tracks = Array.from({ length: count }, (_, i) => ({
+    id: id(),
+    name: `Part ${i + 1}`,
+    muted: false,
+    solo: false,
+    volume: 1,
+    gridSlot: i,
+    activeTakeId: null,
+    takes: [],
+  }))
+  const body = { ...project, tracks }
+  project = await (await request.put(`/api/projects/${project.id}`, { data: body })).json()
+  const takes = []
+  for (const track of tracks) {
+    const res = await request.post(`/api/projects/${project.id}/takes`, {
+      data: { trackId: track.id, recordStart: 0, recordFrom: 0, hasVideo: true, mediaStart: -0.2, browser: 'chrome' },
+    })
+    const { takeId } = await res.json()
+    const base = `/api/projects/${project.id}/takes/${takeId}`
+    await request.put(`${base}/capture`, { data: capture, headers: { 'Content-Type': 'audio/wav' } })
+    await request.put(`${base}/recording`, { data: recording, headers: { 'Content-Type': 'video/webm' } })
+    takes.push(base)
+  }
+  for (const base of takes) {
+    for (let i = 0; i < 100; i++) {
+      const info = await (await request.get(base)).json()
+      if (info.status === 'ready') break
+      if (info.status === 'error') throw new Error(info.error)
+      await new Promise((r) => setTimeout(r, 200))
+    }
+  }
+  return project.id
+}
