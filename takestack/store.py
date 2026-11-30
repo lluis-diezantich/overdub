@@ -137,12 +137,20 @@ def click(value: object) -> dict[str, Any]:
 def clip(value: object) -> dict[str, Any]:
     c = obj(value, 'clip')
     length = c.get('length')
-    return {
+    out = {
         'start': number(c.get('start'), 'clip start', 0, MAX_SECONDS),
         'offset': number(c.get('offset'), 'clip offset', 0, MAX_SECONDS),
         # None means "until the end of the take", so a clip can be made before the take's length is known.
         'length': None if length is None else number(length, 'clip length', 0.001, MAX_SECONDS),
     }
+    # A piece can come from another take of the same track (a punch-in keeps the old take around it).
+    if c.get('take') is not None:
+        out['take'] = check_id(c['take'], 'take id')
+    return out
+
+
+def clip_source(c: dict[str, Any], take_id: str) -> str:
+    return c.get('take') or take_id
 
 
 def clip_end(c: dict[str, Any], duration: float | None) -> float | None:
@@ -205,11 +213,11 @@ class Project:
             for take in track['takes']:
                 if take['id'] != track['activeTakeId']:
                     continue
-                try:
-                    duration = self.take(take['id']).get('duration')
-                except NotFound:
-                    continue
                 for c in take['clips']:
+                    try:
+                        duration = self.take(clip_source(c, take['id'])).get('duration')
+                    except NotFound:
+                        continue
                     length = max(length, clip_end(c, duration) or 0.0)
         return {'id': self.id, 'name': data['name'], 'length': length, 'updated': data['updated']}
 
@@ -316,10 +324,19 @@ class Store:
                 clips = [clip(c) for c in lst(k.get('clips'), 'clips', MAX_CLIPS)]
                 if not clips:
                     raise InvalidInput('a take needs at least one clip')
-                duration = project.take(take_id).get('duration')
-                if duration is not None and any(c['offset'] >= duration for c in clips):
-                    raise InvalidInput('clip starts after the end of the take')
+                for c in clips:
+                    if c.get('take') == take_id:
+                        del c['take']
                 takes.append({'id': take_id, 'clips': clips})
+            own = {k['id'] for k in takes}
+            for k in takes:
+                for c in k['clips']:
+                    source = clip_source(c, k['id'])
+                    if source not in own:
+                        raise InvalidInput('a piece comes from a take that is not in the track')
+                    duration = project.take(source).get('duration')
+                    if duration is not None and c['offset'] >= duration:
+                        raise InvalidInput('clip starts after the end of the take')
             active = t.get('activeTakeId')
             if active is not None and active not in {k['id'] for k in takes}:
                 raise InvalidInput('active take is not in the track')

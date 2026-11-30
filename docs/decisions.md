@@ -101,3 +101,7 @@ A cut in the middle of a sound clicks, so every piece (and every loop repeat) fa
 ## D25 — The playback loop is not saved and not undoable (2026-11-30, accepted)
 
 The loop (drag on the ruler, L or the Loop button to turn it on and off, right-click the ruler to remove it) is a practice aid, not part of the project, so it isn't saved, isn't in undo, and doesn't affect recording or export. Repeats are scheduled a second ahead on the audio clock, so the jump back is seamless.
+
+## D26 — Punch-in: a take can borrow pieces from another take of its track (2026-11-30, accepted)
+
+A piece (clip) may now name another take of the same track (`"take": "<id>"`) as the source of its audio and video. With **Punch-in** on, recording on a track that already has a take makes a new take of three kinds of piece: the old take before the punch-in point, the new recording up to where it was stopped, and the old take after it. The old take is left as it was and stays in the Take menu, and one undo removes the whole punch-in. Playback, the video grid (one video per source in a tile, showing the one playing), the timeline, editing and export all read each piece from its own source; joining only merges pieces of the same recording. A take that another take borrows from can't be deleted until that take is. This is a simple form of comping, which D4's clip list made possible without changing the rest of the format.

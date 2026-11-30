@@ -536,3 +536,7 @@ label.button:hover {
 .menu button:focus-visible {
   background: var(--line);
 }
+
+.tile video[hidden] {
+  display: none;
+}

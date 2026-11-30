@@ -46,7 +46,7 @@ test('takes play together with their videos in step', async ({ page, request }) 
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
   await page.waitForTimeout(2500)
   const drifts = await tiles.evaluateAll((els) =>
-    els.map((el) => Math.abs(el.querySelector('video').currentTime - Number(el.dataset.expected))),
+    els.map((el) => Math.abs(el.querySelector('video:not([hidden])').currentTime - Number(el.dataset.expected))),
   )
   for (const drift of drifts) expect(drift).toBeLessThan(0.1)
   await expect(page.locator('.clock')).not.toHaveText('0:00')
@@ -253,4 +253,44 @@ test('T splits at the playhead and Delete removes the clicked piece', async ({ p
   await expect(page.locator('.track .take-status')).toHaveText('Empty')
   await press('ControlOrMeta+z')
   expect(await clips()).toEqual([{ start: 2, offset: 2, length: null }])
+})
+
+test('punch-in replaces only the recorded stretch of a take', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 1)
+  const track = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks[0]
+  const oldId = (await track()).takes[0].id
+  await page.goto(`/#/project/${projectId}`)
+  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
+  const canvas = page.locator('.lanes canvas')
+  await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  const box = await canvas.boundingBox()
+
+  await page.getByRole('button', { name: 'Punch-in' }).click()
+  await expect(page.getByRole('button', { name: 'Punch-in' })).toHaveAttribute('aria-pressed', 'true')
+  // From 1.2 s (48 px), after the 2.4 s count-in, record about a second.
+  await page.mouse.click(box.x + 48, box.y + 10)
+  await page.keyboard.press('r')
+  await page.waitForTimeout(3500)
+  await page.keyboard.press(' ')
+
+  await expect.poll(async () => (await track()).takes.at(-1).clips.length, { timeout: 15_000 }).toBe(3)
+  const { takes, activeTakeId } = await track()
+  const punch = takes.at(-1)
+  expect(activeTakeId).toBe(punch.id)
+  const [before, recorded, after] = punch.clips
+  expect(before).toEqual({ start: 0, offset: 0, length: 1.2, take: oldId })
+  expect(recorded.start).toBe(1.2)
+  expect(recorded.take).toBeUndefined()
+  expect(after.take).toBe(oldId)
+  expect(after.start).toBeCloseTo(recorded.start + recorded.length, 5)
+  expect(after.offset).toBeCloseTo(after.start, 5)
+  await expect(page.getByRole('combobox', { name: 'Take' })).toContainText('Take 2 (punch-in)')
+
+  // The old take can't go while the punch-in uses it; one undo removes the whole punch-in.
+  await page.getByRole('combobox', { name: 'Take' }).selectOption({ label: 'Take 1' })
+  await page.getByRole('button', { name: 'Delete take' }).click()
+  await expect(page.locator('.toast.error')).toContainText('uses this take')
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(async () => (await track()).takes.length).toBe(1)
 })

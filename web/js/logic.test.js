@@ -413,3 +413,66 @@ test('looped playback goes back to the loop start at its end', () => {
   assert.equal(positionAt(segments, 13.5), 2.5)
   assert.deepEqual(firstSegment(5, 10, loop).to, Infinity)
 })
+
+import { cutOut } from './edits.js'
+import { pieces } from './playback.js'
+
+test('a punch-in cuts the recorded stretch out of the old take, keeping where pieces come from', () => {
+  const old = [{ start: 0, offset: 0.5, length: null, take: 'old' }]
+  assert.deepEqual(cutOut(old, 10, 2, 4), [
+    { start: 0, offset: 0.5, length: 2, take: 'old' },
+    { start: 4, offset: 4.5, length: null, take: 'old' },
+  ])
+  // Punching in past the end keeps only the start; before the start keeps everything after.
+  assert.deepEqual(cutOut(old, 10, 8, 12), [{ start: 0, offset: 0.5, length: 8, take: 'old' }])
+  assert.deepEqual(cutOut([{ start: 3, offset: 0, length: 2 }], 10, 0, 1), [{ start: 3, offset: 0, length: 2 }])
+  assert.deepEqual(cutOut([{ start: 3, offset: 0, length: 2 }], 10, 2, 6), [])
+})
+
+test('splitting and joining keep a borrowed piece pointing at its take', () => {
+  const durations = { a: 10, b: 4 }
+  const duration = (c) => durations[c.take ?? 'b']
+  const clips = [
+    { start: 0, offset: 0, length: 2, take: 'a' },
+    { start: 2, offset: 0, length: null },
+    { start: 6, offset: 6, length: null, take: 'a' },
+  ]
+  const split = splitClip(clips, 2, 7, duration)
+  assert.deepEqual(split.slice(2), [
+    { start: 6, offset: 6, length: 1, take: 'a' },
+    { start: 7, offset: 7, length: null, take: 'a' },
+  ])
+  // Only pieces of the same recording join: the first piece joins the last, not the punch-in.
+  assert.equal(nextInTake(clips, 0), 2)
+  assert.equal(nextInTake(clips, 1), -1)
+  assert.deepEqual(joinNext(clips, 0, duration), [
+    { start: 0, offset: 0, length: null, take: 'a' },
+    { start: 2, offset: 0, length: null },
+  ])
+})
+
+test('a punch-in take plays pieces from both takes once they are ready', () => {
+  const ready = (id, duration) => ({ id, clips: [], info: { status: 'ready', duration, hasVideo: true } })
+  const old = ready('a', 10)
+  const punch = {
+    id: 'b',
+    clips: [
+      { start: 0, offset: 0, length: 2, take: 'a' },
+      { start: 2, offset: 0, length: null },
+    ],
+    info: { status: 'processing', duration: null },
+  }
+  const t = { activeTakeId: 'b', takes: [old, punch] }
+  assert.deepEqual(
+    pieces(t).map((p) => p.source.id),
+    ['a'],
+  )
+  punch.info = { status: 'ready', duration: 2, hasVideo: true }
+  assert.deepEqual(
+    pieces(t).map((p) => [p.source.id, p.duration]),
+    [
+      ['a', 10],
+      ['b', 2],
+    ],
+  )
+})

@@ -1,7 +1,8 @@
 import { h } from './dom.js'
-import { activeTake, gridLayout, gridTracks, takeTimeAt, videoCorrection } from './playback.js'
+import { gridLayout, gridTracks, pieces, takeTimeAt, videoCorrection } from './playback.js'
 
 // The video of every audible track, in a grid that matches the export, kept in step with the audio clock.
+// A tile has one video per recording its pieces come from, and shows the one playing now.
 export class VideoGrid {
   constructor(videoUrl) {
     this.videoUrl = videoUrl
@@ -16,26 +17,30 @@ export class VideoGrid {
     this.el.style.gridTemplateRows = `repeat(${rows}, 1fr)`
     const keep = new Map()
     for (const track of tracks) {
-      const take = activeTake(track)
-      const key = `${track.id}:${take.id}`
-      let tile = this.tiles.get(key)
+      let tile = this.tiles.get(track.id)
       if (!tile) {
-        const video = h('video', { src: this.videoUrl(take.id), muted: true, playsInline: true, preload: 'auto' })
-        tile = { video, label: h('span.label'), el: null, lead: 0.05, seeked: false }
-        tile.el = h('div.tile', video, tile.label)
+        tile = { videos: new Map(), label: h('span.label'), el: null, shown: null }
+        tile.el = h('div.tile', tile.label)
       }
-      tile.track = track
-      tile.take = take
+      tile.pieces = pieces(track).filter((p) => p.source.info.hasVideo)
+      const sources = new Set(tile.pieces.map((p) => p.source.id))
+      for (const [id, v] of tile.videos) {
+        if (!sources.has(id)) {
+          unload(v.video)
+          v.video.remove()
+          tile.videos.delete(id)
+        }
+      }
+      for (const id of sources) {
+        if (tile.videos.has(id)) continue
+        const video = h('video', { src: this.videoUrl(id), muted: true, playsInline: true, preload: 'auto' })
+        tile.el.prepend(video)
+        tile.videos.set(id, { video, lead: 0.05, seeked: false })
+      }
       tile.label.textContent = track.name
-      keep.set(key, tile)
+      keep.set(track.id, tile)
     }
-    for (const [key, tile] of this.tiles) {
-      if (!keep.has(key)) {
-        tile.video.pause()
-        tile.video.removeAttribute('src')
-        tile.video.load()
-      }
-    }
+    for (const [id, tile] of this.tiles) if (!keep.has(id)) for (const v of tile.videos.values()) unload(v.video)
     this.tiles = keep
     this.el.replaceChildren(...[...keep.values()].map((t) => t.el))
     this.el.classList.toggle('empty', keep.size === 0)
@@ -43,39 +48,56 @@ export class VideoGrid {
 
   sync(position, playing) {
     for (const tile of this.tiles.values()) {
-      const { video, take, el } = tile
-      const clip = take.clips.find((c) => takeTimeAt(c, take.info.duration, position) != null)
-      const t = clip ? takeTimeAt(clip, take.info.duration, position) : null
-      el.classList.toggle('idle', t == null)
-      el.dataset.expected = t ?? ''
-      if (t == null) {
-        if (!video.paused) video.pause()
-        continue
+      const current = tile.pieces.find((p) => takeTimeAt(p.clip, p.duration, position) != null)
+      const t = current ? takeTimeAt(current.clip, current.duration, position) : null
+      // Between pieces, keep showing the last one, dimmed.
+      if (current) tile.shown = current.source.id
+      tile.shown ??= tile.pieces[0]?.source.id
+      tile.el.classList.toggle('idle', t == null)
+      tile.el.dataset.expected = t ?? ''
+      for (const [id, v] of tile.videos) {
+        const visible = id === tile.shown
+        v.video.hidden = !visible
+        if (!visible || t == null || !current || current.source.id !== id) {
+          if (!v.video.paused) v.video.pause()
+          continue
+        }
+        follow(v, t, playing)
       }
-      if (!playing) {
-        if (!video.paused) video.pause()
-        if (!video.seeking && Math.abs(video.currentTime - t) > 0.02) video.currentTime = t
-        continue
-      }
-      if (video.seeking) continue
-      const drift = video.currentTime - t
-      if (tile.seeked) {
-        // Seeking takes time while the audio carries on: aim further ahead next time if it landed late.
-        tile.lead = Math.min(0.5, Math.max(0, tile.lead - drift))
-        tile.seeked = false
-      }
-      const { seek, rate } = videoCorrection(drift)
-      if (video.paused || seek) {
-        video.currentTime = t + tile.lead
-        tile.seeked = true
-        if (video.paused) video.play().catch(() => {})
-        continue
-      }
-      if (video.playbackRate !== rate) video.playbackRate = rate
     }
   }
 
   pause() {
-    for (const { video } of this.tiles.values()) video.pause()
+    for (const tile of this.tiles.values()) for (const v of tile.videos.values()) v.video.pause()
   }
+}
+
+function follow(v, t, playing) {
+  const { video } = v
+  if (!playing) {
+    if (!video.paused) video.pause()
+    if (!video.seeking && Math.abs(video.currentTime - t) > 0.02) video.currentTime = t
+    return
+  }
+  if (video.seeking) return
+  const drift = video.currentTime - t
+  if (v.seeked) {
+    // Seeking takes time while the audio carries on: aim further ahead next time if it landed late.
+    v.lead = Math.min(0.5, Math.max(0, v.lead - drift))
+    v.seeked = false
+  }
+  const { seek, rate } = videoCorrection(drift)
+  if (video.paused || seek) {
+    video.currentTime = t + v.lead
+    v.seeked = true
+    if (video.paused) video.play().catch(() => {})
+    return
+  }
+  if (video.playbackRate !== rate) video.playbackRate = rate
+}
+
+function unload(video) {
+  video.pause()
+  video.removeAttribute('src')
+  video.load()
 }

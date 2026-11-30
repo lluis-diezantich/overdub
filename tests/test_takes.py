@@ -238,3 +238,43 @@ def test_export_files_are_downloads(client: Client, project: dict[str, Any], sto
     assert (code, body) == (200, b'mp4')
     assert 'attachment' in headers['Content-Disposition']
     assert client.request('GET', f'/api/projects/{project["id"]}/exports/..%2Fproject.json')[0] == 404
+
+
+def test_a_take_can_borrow_pieces_from_another_take_of_its_track(
+    client: Client, project: dict[str, Any], store: Store
+) -> None:
+    project, old = new_take(client, project)
+    pid = project['id']
+    track_id = project['tracks'][0]['id']
+    code, out = client.json(
+        'POST',
+        f'/api/projects/{pid}/takes',
+        {'trackId': track_id, 'recordStart': 2.0, 'recordFrom': 2.0, 'hasVideo': True, 'browser': 'chrome'},
+    )
+    punch = out['takeId']
+    store.update_take(pid, old, status='ready', duration=10.0)
+    body = editable(out['project'])
+    body['tracks'][0]['takes'][1]['clips'] = [
+        {'start': 0.0, 'offset': 0.0, 'length': 2.0, 'take': old},
+        {'start': 2.0, 'offset': 0.0, 'length': 2.0},
+        {'start': 4.0, 'offset': 4.0, 'length': None, 'take': old},
+    ]
+    code, saved = client.json('PUT', f'/api/projects/{pid}', body)
+    assert code == 200, saved
+    clips = saved['tracks'][0]['takes'][1]['clips']
+    assert [c.get('take') for c in clips] == [old, None, old]
+    [summary] = client.json('GET', '/api/projects')[1]
+    assert summary['length'] == 10.0
+
+    # Not from a take of another track, and not past the end of the borrowed take.
+    other, _ = with_track(client, saved)
+    body = editable(other)
+    body['tracks'][1]['takes'] = [
+        {'id': punch, 'clips': [{'start': 0, 'offset': 0, 'length': 1, 'take': old}]}
+    ]
+    body['tracks'][0]['takes'] = body['tracks'][0]['takes'][:1]
+    body['tracks'][0]['activeTakeId'] = old
+    assert 'not in the track' in client.json('PUT', f'/api/projects/{pid}', body)[1]['error']
+    body = editable(other)
+    body['tracks'][0]['takes'][1]['clips'][2]['offset'] = 11.0
+    assert 'after the end' in client.json('PUT', f'/api/projects/{pid}', body)[1]['error']

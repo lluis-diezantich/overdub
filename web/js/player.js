@@ -1,4 +1,4 @@
-import { activeTake, isAudible } from './playback.js'
+import { isAudible, pieces } from './playback.js'
 import { clipWindow, fadeLength } from './edits.js'
 import { firstSegment, nextSegment, positionAt } from './loop.js'
 
@@ -49,7 +49,7 @@ export class Player {
     at ??= ctx.currentTime + START_DELAY
     const gains = new Map()
     for (const track of project.tracks) {
-      if (track.id === exclude || !activeTake(track)) continue
+      if (track.id === exclude || !pieces(track).length) continue
       const gain = ctx.createGain()
       gain.gain.value = isAudible(track, project.tracks) ? track.volume : 0
       gain.connect(this.engine.master)
@@ -66,12 +66,11 @@ export class Player {
     this.playing.segments.push(segment)
     if (this.playing.segments.length > 8) this.playing.segments.shift()
     for (const track of project.tracks) {
-      const take = activeTake(track)
-      const buffer = take && this.buffers.get(take.id)
       const gain = gains.get(track.id)
-      if (!buffer || !gain) continue
-      for (const clip of take.clips) {
-        const w = clipWindow(clip, take.info.duration, segment.from, segment.to)
+      if (!gain) continue
+      for (const { clip, source, duration } of pieces(track)) {
+        const buffer = this.buffers.get(source.id)
+        const w = buffer && clipWindow(clip, duration, segment.from, segment.to)
         if (!w || w.offset >= buffer.duration) continue
         const t0 = segment.at + w.delay
         const t1 = t0 + w.length

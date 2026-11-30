@@ -30,14 +30,34 @@ export function isAudible(track, tracks) {
 }
 
 export function activeTake(track) {
-  const take = track.takes.find((k) => k.id === track.activeTakeId)
-  return take?.info?.status === 'ready' ? take : null
+  return track.takes.find((k) => k.id === track.activeTakeId) ?? null
 }
 
-// Tracks shown in the video grid (and the export): audible tracks whose active take has video.
+// Which take a piece's audio and video come from: its own, or another take of the track (around a punch-in).
+export function clipSource(take, clip) {
+  return clip.take ?? take.id
+}
+
+export function sourceTake(track, take, clip) {
+  return track.takes.find((k) => k.id === clipSource(take, clip)) ?? null
+}
+
+// The pieces of a track's active take that can be played: each with the take its media comes from.
+export function pieces(track) {
+  const take = activeTake(track)
+  if (!take) return []
+  const out = []
+  for (const clip of take.clips) {
+    const source = sourceTake(track, take, clip)
+    if (source?.info?.status === 'ready') out.push({ clip, source, duration: source.info.duration })
+  }
+  return out
+}
+
+// Tracks shown in the video grid (and the export): audible tracks with a piece that has video.
 export function gridTracks(tracks) {
   return tracks
-    .filter((t) => isAudible(t, tracks) && activeTake(t)?.info.hasVideo)
+    .filter((t) => isAudible(t, tracks) && pieces(t).some((p) => p.source.info.hasVideo))
     .sort((a, b) => a.gridSlot - b.gridSlot)
 }
 
@@ -52,8 +72,7 @@ export function gridLayout(count) {
 export function projectLength(project) {
   let end = 0
   for (const track of project.tracks) {
-    const take = activeTake(track)
-    if (take) for (const clip of take.clips) end = Math.max(end, clipEnd(clip, take.info.duration))
+    for (const { clip, duration } of pieces(track)) end = Math.max(end, clipEnd(clip, duration))
   }
   return end
 }

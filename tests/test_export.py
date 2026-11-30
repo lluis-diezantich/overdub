@@ -237,3 +237,26 @@ def test_export_file_names_are_safe() -> None:
     when = datetime(2026, 11, 30, 9, 5)
     assert file_name('../My song?', 'mp4', when) == 'My song 2026-11-30 09-05.mp4'
     assert file_name('???', 'wav', when) == 'export 2026-11-30 09-05.wav'
+
+
+def test_punch_in_exports_the_old_take_around_the_new_one(store: Store) -> None:
+    project = project_with(store, track(0))
+    ones = np.full(4 * SR, 0.5, np.float32)
+    old = audio_take(store, project, track(0)['id'], ones, {'start': 0.0, 'offset': 0.0, 'length': None})
+    new = audio_take(store, project, track(0)['id'], -ones, {'start': 1.0, 'offset': 0.0, 'length': 1.0})
+    data = project.read()
+    data['tracks'][0]['takes'][1]['clips'] = [
+        {'start': 0.0, 'offset': 0.0, 'length': 1.0, 'take': old},
+        {'start': 1.0, 'offset': 0.0, 'length': 1.0},
+        {'start': 2.0, 'offset': 2.0, 'length': None, 'take': old},
+    ]
+    data['tracks'][0]['activeTakeId'] = new
+    project.write(data)
+
+    out = mix(plan(project))
+
+    f = FADE_SAMPLES
+    assert out.shape[0] == 4 * SR
+    assert np.allclose(out[f : SR - f], 0.5)
+    assert np.allclose(out[SR + f : 2 * SR - f], -0.5)
+    assert np.allclose(out[2 * SR + f : 4 * SR - f], 0.5)

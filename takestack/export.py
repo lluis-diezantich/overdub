@@ -14,7 +14,7 @@ import numpy as np
 
 from .jobs import Job, JobFailed
 from .media import PREVIEW_FPS, SR, align_filter, decode, write_wav
-from .store import NotFound, Project, Store, clip_end
+from .store import NotFound, Project, Store, clip_end, clip_source
 
 log = logging.getLogger(__name__)
 
@@ -50,26 +50,30 @@ def audible(track: dict[str, Any], tracks: list[dict[str, Any]]) -> bool:
 
 
 def plan(project: Project) -> list[Part]:
-    """The clips that make up the export: the active take of every audible track, as on the timeline."""
+    """The clips that make up the export: the active take of every audible track, as on the timeline.
+
+    Pieces borrowed from another take (around a punch-in) come from that take's files.
+    """
     data = project.read()
     parts = []
     for track in data['tracks']:
         if not audible(track, data['tracks']) or track['activeTakeId'] is None:
             continue
         take = next(k for k in track['takes'] if k['id'] == track['activeTakeId'])
-        try:
-            info = project.take(take['id'])
-        except NotFound:
-            continue
-        if info.get('status') in ('uploading', 'processing'):
-            raise JobFailed(f'"{track["name"]}" is still being converted; export again when it is ready')
-        if info.get('status') != 'ready':
-            continue
         for clip in take['clips']:
+            source = clip_source(clip, take['id'])
+            try:
+                info = project.take(source)
+            except NotFound:
+                continue
+            if info.get('status') in ('uploading', 'processing'):
+                raise JobFailed(f'"{track["name"]}" is still being converted; export again when it is ready')
+            if info.get('status') != 'ready':
+                continue
             parts.append(
                 Part(
                     track['id'], track['name'], track['volume'], track['gridSlot'],
-                    project.take_dir(take['id']), info, clip,
+                    project.take_dir(source), info, clip,
                 )
             )  # fmt: skip
     return [p for p in parts if p.length > 0]

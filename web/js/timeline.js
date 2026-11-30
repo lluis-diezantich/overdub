@@ -54,7 +54,7 @@ export function rulerTicks(view, width, project) {
 // Snapping puts the moved or trimmed edge on the nearest beat.
 export function dragClip(clip, duration, mode, delta, options) {
   const out = dragged(clip, duration, mode, delta, options)
-  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v == null ? v : round(v)]))
+  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, typeof v === 'number' ? round(v) : v]))
 }
 
 // Microsecond precision is far finer than a sample and keeps saved times readable.
@@ -69,7 +69,7 @@ function dragged(clip, duration, mode, delta, { snap, project }) {
   if (mode === 'trimStart') {
     const earliest = Math.max(0, clip.start - clip.offset)
     const start = Math.min(end - MIN_CLIP, Math.max(earliest, place(clip.start + delta)))
-    return { start, offset: clip.offset + (start - clip.start), length: end - start }
+    return { ...clip, start, offset: clip.offset + (start - clip.start), length: end - start }
   }
   const latest = duration == null ? Infinity : clip.start + (duration - clip.offset)
   const newEnd = Math.max(clip.start + MIN_CLIP, Math.min(latest, place(end + delta)))

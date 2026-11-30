@@ -70,12 +70,17 @@ export class TimelineView {
       this.view = { ...this.view, left: Math.max(0, position - (this.width * 0.1) / this.view.pxPerSec) }
   }
 
+  // The active take of a track, with where each of its pieces comes from and how long that recording is.
   geometry(track) {
     const take = track.takes.find((k) => k.id === track.activeTakeId)
     if (!take) return null
-    const duration = take.info?.duration ?? (take.info?.status === 'error' ? 0 : null)
-    const shown = duration ?? take.clips[0].offset + PENDING_LENGTH
-    return { take, duration, shown }
+    const source = (clip) => track.takes.find((k) => k.id === (clip.take ?? take.id))
+    const duration = (clip) => {
+      const info = source(clip)?.info
+      return info?.duration ?? (info?.status === 'error' ? 0 : null)
+    }
+    const shown = (clip) => duration(clip) ?? clip.offset + PENDING_LENGTH
+    return { take, source, duration, shown }
   }
 
   lanePoint(e) {
@@ -91,7 +96,7 @@ export class TimelineView {
     const g = track && this.geometry(track)
     if (!g) return { track }
     for (let i = 0; i < g.take.clips.length; i++) {
-      const mode = hitClip(g.take.clips[i], g.shown, x, this.view)
+      const mode = hitClip(g.take.clips[i], g.shown(g.take.clips[i]), x, this.view)
       if (mode) return { track, g, index: i, mode }
     }
     return { track }
@@ -143,7 +148,7 @@ export class TimelineView {
       drag.moved = true
       return this.onLoop(dragLoop(drag.original, drag.mode.slice(5), delta, options))
     }
-    drag.draft = dragClip(drag.original, drag.g.duration, drag.mode, delta, options)
+    drag.draft = dragClip(drag.original, drag.g.duration(drag.original), drag.mode, delta, options)
   }
 
   up(e) {
@@ -268,7 +273,7 @@ export class TimelineView {
       const drag = this.drag
       const clip = drag && drag.takeId === g.take.id && drag.index === index ? drag.draft : original
       const x0 = timeToX(clip.start, view)
-      const x1 = timeToX(clipEnd(clip, g.shown), view)
+      const x1 = timeToX(clipEnd(clip, g.shown(clip)), view)
       if (x1 < 0 || x0 > width) return
       const top = y + PAD
       const hgt = ROW - 2 * PAD
@@ -282,7 +287,8 @@ export class TimelineView {
       ctx.lineWidth = picked ? 3 : 1
       ctx.strokeRect(x0 + 0.5, top + 0.5, x1 - x0 - 1, hgt - 1)
       ctx.lineWidth = 1
-      const peaks = this.peaks.get(g.take.id)
+      const source = g.source(clip)
+      const peaks = source && this.peaks.get(source.id)
       if (peaks) {
         ctx.fillStyle = color
         const mid = top + hgt / 2
@@ -297,7 +303,7 @@ export class TimelineView {
       } else {
         ctx.fillStyle = '#9a9890'
         ctx.font = '12px system-ui, sans-serif'
-        const status = g.take.info?.status
+        const status = source?.info?.status
         const text = status === 'error' ? 'Problem' : status === 'ready' ? '' : 'Converting…'
         ctx.fillText(text, Math.max(x0, 0) + 8, top + hgt / 2 + 4)
       }
