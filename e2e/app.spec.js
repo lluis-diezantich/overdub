@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { projectWithTakes } from './fixtures.mjs'
+import { backingTrack, projectWithTakes } from './fixtures.mjs'
 
 test('record a take and see it converted', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'recording is only offered in Chrome')
@@ -150,4 +150,24 @@ test('export the split-screen video and the audio', async ({ page, request }) =>
   await page.getByRole('button', { name: 'Export audio (WAV)' }).click()
   await expect(status).toContainText(/Done: .*\.wav/, { timeout: 30_000 })
   await expect(page.locator('.exports li')).toHaveCount(2)
+})
+
+test('import an audio file as a new track, and undo it', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New project' }).click()
+  await page.locator('input[type=file]').setInputFiles(backingTrack())
+  const track = page.locator('.track', { has: page.locator('input[value="Backing track"]') })
+  await expect(track.locator('.take-status')).toHaveText(/^0:03/, { timeout: 30_000 })
+  // Audio only: nothing in the video grid, but it can be played.
+  await expect(page.locator('.grid .tile')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Play' })).toBeEnabled()
+
+  // Changing the tempo now warns that takes won't follow; saying no keeps it.
+  page.once('dialog', (d) => d.dismiss())
+  await page.getByLabel('Tempo').fill('120')
+  await page.getByLabel('Tempo').press('Tab')
+  await expect(page.getByLabel('Tempo')).toHaveValue('100')
+
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.track')).toHaveCount(0)
 })

@@ -59,3 +59,16 @@ export async function projectWithTakes(request, count) {
   }
   return project.id
 }
+
+// A short stereo MP3 to import.
+export function backingTrack() {
+  const path = join(DIR, 'Backing track.mp3')
+  if (!existsSync(path)) {
+    mkdirSync(DIR, { recursive: true })
+    execFileSync('ffmpeg', [
+      ...['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=220:sample_rate=44100:duration=3'],
+      ...['-ac', '2', '-b:a', '128k', path],
+    ])
+  }
+  return path
+}

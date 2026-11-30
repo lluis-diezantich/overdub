@@ -488,3 +488,16 @@ button.toggle.solo.on {
   padding-left: 18px;
   color: var(--muted);
 }
+
+label.button {
+  display: inline-block;
+  padding: 6px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+label.button:hover {
+  border-color: var(--muted);
+}

@@ -39,5 +39,9 @@ export const api = {
   export: (id, body) => call('POST', `${p(id)}/export`, body),
   exportJob: (id, jobId) => call('GET', `${p(id)}/export/${jobId}`),
   exports: (id) => call('GET', `${p(id)}/exports`),
+  importAudio: (id, trackId, file) =>
+    call('POST', `${p(id)}/import?name=${encodeURIComponent(file.name)}&trackId=${trackId}`, file, {
+      'Content-Type': 'application/octet-stream',
+    }),
   takeUrl: (id, takeId, kind) => `${p(id)}/takes/${takeId}/${kind}`,
 }

@@ -13,6 +13,9 @@ import { newTrack, ProjectState } from '../project-state.js'
 import { TakeRecorder } from '../recorder.js'
 
 const SIGNATURES = ['2/4', '3/4', '4/4', '5/4', '6/8', '7/8', '12/8']
+const IMPORT_TYPES = /\.(mp3|wav|m4a|flac)$/i
+const TIMING_WARNING =
+  "Recorded takes won't move or stretch to the new tempo: they stay at the same time, so they may no longer line up with the bars and the click. Change it anyway?"
 
 export async function projectView(root, projectId) {
   const settings = await api.settings()
@@ -262,14 +265,14 @@ export async function projectView(root, projectId) {
           min: 20,
           max: 300,
           value: p.tempo,
-          onchange: (e) => edit((d) => (d.tempo = Number(e.target.value))),
+          onchange: (e) => changeTiming(e, (d) => (d.tempo = Number(e.target.value))),
         }),
       ),
       field(
         'Time',
         h(
           'select',
-          { onchange: (e) => edit((d) => (d.timeSignature = e.target.value.split('/').map(Number))) },
+          { onchange: (e) => changeTiming(e, (d) => (d.timeSignature = e.target.value.split('/').map(Number))) },
           SIGNATURES.map((s) => h('option', { value: s, selected: s === p.timeSignature.join('/') }, s)),
         ),
       ),
@@ -384,6 +387,41 @@ export async function projectView(root, projectId) {
     return info.status === 'uploading' ? 'Uploading…' : 'Converting…'
   }
 
+  // Takes are placed in seconds, so they stay put when the tempo changes; say so before changing it.
+  function changeTiming(e, mutate) {
+    const hasTakes = state.data.tracks.some((t) => t.takes.length)
+    if (hasTakes && !confirm(TIMING_WARNING)) {
+      renderSettings()
+      return
+    }
+    edit(mutate)
+  }
+
+  async function importFiles(files) {
+    for (const file of files) {
+      if (!IMPORT_TYPES.test(file.name)) {
+        toast(`"${file.name}" isn't an MP3, WAV, M4A or FLAC file.`, 'error')
+        continue
+      }
+      const track = { ...newTrack(state.data.tracks), name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) }
+      if (track.gridSlot < 0) return toast('A project can have up to 8 tracks.', 'error')
+      try {
+        const before = state.snapshot()
+        await state.change((d) => d.tracks.push(track), { record: false })
+        const takeId = await state.run(async () => {
+          const res = await api.importAudio(projectId, track.id, file)
+          state.set(res.project)
+          state.history.record(before)
+          return res.takeId
+        })
+        selectedTrack = track.id
+        watch(takeId)
+      } catch (e) {
+        toast(`Couldn't import "${file.name}": ${e.message}`, 'error')
+      }
+    }
+  }
+
   async function addTrack() {
     const track = newTrack(state.data.tracks)
     if (track.gridSlot < 0) return toast('A project can have up to 8 tracks.', 'error')
@@ -445,13 +483,38 @@ export async function projectView(root, projectId) {
       h(
         'div.timeline-tools',
         h('button', { onclick: () => addTrack() }, '+ Add track'),
+        h(
+          'label.button',
+          'Import audio…',
+          h('input', {
+            type: 'file',
+            accept: '.mp3,.wav,.m4a,.flac,audio/*',
+            multiple: true,
+            hidden: true,
+            onchange: (e) => {
+              importFiles([...e.target.files])
+              e.target.value = ''
+            },
+          }),
+        ),
         undoButton,
         redoButton,
         h('button', { onclick: () => timeline.zoom(1 / 1.5), title: 'Zoom out' }, '−'),
         h('button', { onclick: () => timeline.zoom(1.5), title: 'Zoom in' }, '+'),
         h('span.hint', 'Drag a take to move it, its edges to trim. Snaps to beats; hold Alt for free positioning.'),
       ),
-      h('div.timeline', tracksEl, timeline.el),
+      h(
+        'div.timeline',
+        {
+          ondragover: (e) => e.preventDefault(),
+          ondrop: (e) => {
+            e.preventDefault()
+            importFiles([...e.dataTransfer.files])
+          },
+        },
+        tracksEl,
+        timeline.el,
+      ),
       new ExportPanel(projectId, () => state.data).el,
     ),
   )
