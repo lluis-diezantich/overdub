@@ -230,8 +230,37 @@ export async function projectView(root, projectId) {
 
   function editClips(trackId, takeId, change) {
     return edit((d) => {
-      const take = d.tracks.find((t) => t.id === trackId).takes.find((k) => k.id === takeId)
-      take.clips = sortClips(change(take.clips))
+      const take = d.tracks.find((t) => t.id === trackId)?.takes.find((k) => k.id === takeId)
+      if (take) take.clips = sortClips(change(take.clips))
+    })
+  }
+
+  // Edits queue up behind any save in progress, so work out which piece to change when the edit runs.
+  function splitAtPlayhead() {
+    const track = state.data.tracks.find((t) => t.id === selectedTrack)
+    const take = track?.takes.find((k) => k.id === track.activeTakeId)
+    const duration = take?.info?.duration
+    const at = player.heardPosition()
+    if (!take || duration == null || clipIndexAt(take.clips, duration, at) < 0) {
+      return toast('Put the playhead over a take on the selected track to split it.')
+    }
+    editClips(track.id, take.id, (clips) => splitClip(clips, clipIndexAt(clips, duration, at), at, duration) ?? clips)
+  }
+
+  function deletePicked() {
+    if (timeline.pickedIndex() < 0) return toast('Click a piece of a take first, then press Delete.')
+    const { trackId, takeId, clip } = timeline.picked
+    const key = JSON.stringify(clip)
+    timeline.picked = null
+    edit((d) => {
+      const track = d.tracks.find((t) => t.id === trackId)
+      const take = track?.takes.find((k) => k.id === takeId)
+      if (!take) return
+      take.clips = take.clips.filter((c) => JSON.stringify(c) !== key)
+      if (take.clips.length) return
+      // The last piece goes: the take goes with it.
+      track.takes = track.takes.filter((k) => k.id !== takeId)
+      track.activeTakeId = track.takes.at(-1)?.id ?? null
     })
   }
 
@@ -552,6 +581,12 @@ export async function projectView(root, projectId) {
       e.preventDefault()
       if (recording) stopRecording()
       else togglePlay()
+    } else if (e.key === 't' && !e.metaKey && !e.ctrlKey && !recording) {
+      e.preventDefault()
+      splitAtPlayhead()
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && !recording) {
+      e.preventDefault()
+      deletePicked()
     } else if (e.key === 'l' && !e.metaKey && !e.ctrlKey) {
       e.preventDefault()
       toggleLoop()
@@ -602,7 +637,7 @@ export async function projectView(root, projectId) {
         h('button', { onclick: () => timeline.zoom(1.5), title: 'Zoom in' }, '+'),
         h(
           'span.hint',
-          'Drag a take to move it, its edges to trim; right-click to split. Drag on the ruler to loop. Snaps to beats; hold Alt for free positioning.',
+          'Drag a take to move it, its edges to trim. T splits at the playhead, Delete removes the clicked piece, right-click for more. Drag on the ruler to loop. Alt: no snapping.',
         ),
       ),
       h(

@@ -29,6 +29,8 @@ export class TimelineView {
     this.view = { left: 0, pxPerSec: 40 }
     this.peaks = new Map()
     this.drag = null
+    // The piece last clicked, for Delete: { trackId, takeId, clip }.
+    this.picked = null
     this.canvas = h('canvas')
     this.el = h('div.lanes', this.canvas)
     this.canvas.addEventListener('pointerdown', (e) => this.down(e))
@@ -118,6 +120,7 @@ export class TimelineView {
     const { track, g, index, mode } = this.hit(e)
     if (!track) return
     this.onSelect(track.id)
+    this.picked = mode ? { trackId: track.id, takeId: g.take.id, clip: g.take.clips[index] } : null
     if (!mode) return
     this.canvas.setPointerCapture(e.pointerId)
     const original = g.take.clips[index]
@@ -158,8 +161,18 @@ export class TimelineView {
     if (drag.mode === 'ruler') return this.onSeek(Math.max(0, xToTime(drag.startX, this.view)))
     if (drag.mode.startsWith('loop-')) return
     if (JSON.stringify(drag.draft) !== JSON.stringify(drag.original)) {
+      this.picked = { trackId: drag.trackId, takeId: drag.takeId, clip: drag.draft }
       this.onClip(drag.trackId, drag.takeId, drag.index, drag.draft)
     }
+  }
+
+  // Where the picked piece is in its take now, or -1 if it's gone (deleted, undone, split…).
+  pickedIndex() {
+    const p = this.picked
+    const track = p && this.project().tracks.find((t) => t.id === p.trackId)
+    if (!track || track.activeTakeId !== p.takeId) return -1
+    const key = JSON.stringify(p.clip)
+    return track.takes.find((k) => k.id === p.takeId).clips.findIndex((c) => JSON.stringify(c) === key)
   }
 
   menu(e) {
@@ -170,6 +183,7 @@ export class TimelineView {
     if (!track) return
     this.onSelect(track.id)
     if (g && index != null) {
+      this.picked = { trackId: track.id, takeId: g.take.id, clip: g.take.clips[index] }
       this.onMenu({ kind: 'clip', trackId: track.id, take: g.take, index, time: xToTime(x, this.view), event: e })
     }
   }
@@ -261,8 +275,13 @@ export class TimelineView {
       ctx.globalAlpha = dim ? 0.35 : 1
       ctx.fillStyle = 'rgb(255 255 255 / 0.06)'
       ctx.fillRect(x0, top, x1 - x0, hgt)
+      const picked = this.pickedIndex() === index && this.picked.takeId === g.take.id
+      ctx.fillStyle = picked ? 'rgb(255 255 255 / 0.14)' : 'rgb(255 255 255 / 0)'
+      ctx.fillRect(x0, top, x1 - x0, hgt)
       ctx.strokeStyle = color
+      ctx.lineWidth = picked ? 3 : 1
       ctx.strokeRect(x0 + 0.5, top + 0.5, x1 - x0 - 1, hgt - 1)
+      ctx.lineWidth = 1
       const peaks = this.peaks.get(g.take.id)
       if (peaks) {
         ctx.fillStyle = color

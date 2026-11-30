@@ -21,7 +21,7 @@ Projects are saved in `data/` next to the code. Use `--data <folder>` to keep th
 3. Pick a track (or add one) and press **Record** (or **R**). With count-in on, you get one bar of clicks first; the other tracks play in your headphones from the playhead. Press **Stop** (or **Space**) when done.
 4. **Space** plays and pauses, **Enter** goes back to the start. **M** mutes a track, **S** solos it.
 5. On the timeline, click the ruler to move the playhead, drag a take to move it and drag its edges to trim it. Moves snap to beats; hold **Alt** for free positioning. Pinch or use **−**/**+** to zoom, scroll sideways to move along. **⌘Z** undoes, **⇧⌘Z** redoes.
-6. **Right-click a take** to split it at that point, delete a piece, join a piece with the next one, or restore the whole take. Each piece moves and trims on its own; the video follows the audio.
+6. **T** splits the selected track's take at the playhead. Click a piece to select it and press **Delete** to remove it. **Right-click a take** to split it at that point, delete a piece, join a piece with the next one, or restore the whole take. Each piece moves and trims on its own; the video follows the audio. (⌘T can't be used: Chrome keeps it for opening a tab.)
 7. **Drag on the ruler** to make a loop for practising; drag its edges or middle to change it. **L** or **Loop** turns it on and off, right-click the ruler to remove it. With a loop on, **Enter** goes back to its start.
 8. **Export…** opens the export panel. It makes a 1080p MP4 with every audible track that has video in a grid, and the mixed audio (the click is never included), or the mix alone as a WAV. Files are saved in the project's `exports/` folder and offered for download.
 

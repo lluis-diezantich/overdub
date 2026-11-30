@@ -89,7 +89,9 @@ test('move and trim takes on the timeline, with undo and redo', async ({ page, r
   await page.goto(`/#/project/${projectId}`)
   const canvas = page.locator('.lanes canvas')
   await expect(page.locator('.track .take-status')).toHaveText(/^0:06/)
-  await canvas.scrollIntoViewIfNeeded()
+  // The device warnings appear once the camera is open and move the timeline down: wait for them.
+  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
+  await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const box = await canvas.boundingBox()
   const lane = box.y + 28 + 38
   const drag = async (from, to) => {
@@ -166,13 +168,18 @@ test('split a take, delete and join pieces, and loop playback', async ({ page, r
   const clips = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks[0].takes[0].clips
   await page.goto(`/#/project/${projectId}`)
   await expect(page.locator('.track .take-status')).toHaveText(/^0:06/)
+  // The device warnings appear once the camera is open and move the timeline down: wait for them.
+  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
   const canvas = page.locator('.lanes canvas')
-  await canvas.scrollIntoViewIfNeeded()
+  await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const box = await canvas.boundingBox()
   const lane = box.y + 28 + 38
+  // Pick a menu item and wait until the page has the saved project back.
   const menu = async (x, item) => {
     await page.mouse.click(box.x + x, lane, { button: 'right' })
+    const saved = page.waitForResponse((r) => r.request().method() === 'PUT')
     await page.getByRole('menuitem', { name: item }).click()
+    await saved
   }
 
   // 40 px per second: right-clicking at 2.5 s splits on the beat at 2.4 s.
@@ -183,7 +190,9 @@ test('split a take, delete and join pieces, and loop playback', async ({ page, r
   ])
   await menu(200, 'Delete this piece')
   await expect.poll(clips).toEqual([{ start: 0, offset: 0, length: 2.4 }])
+  const undone = page.waitForResponse((r) => r.request().method() === 'PUT')
   await page.keyboard.press('ControlOrMeta+z')
+  await undone
   await expect.poll(clips).toHaveLength(2)
   await menu(40, 'Join with next piece')
   await expect.poll(clips).toEqual([{ start: 0, offset: 0, length: null }])
@@ -199,4 +208,40 @@ test('split a take, delete and join pieces, and loop playback', async ({ page, r
   const seconds = await page.locator('.clock').textContent()
   expect(['0:01', '0:02', '0:03']).toContain(seconds)
   await page.keyboard.press(' ')
+})
+
+test('T splits at the playhead and Delete removes the clicked piece', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 1)
+  const clips = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks[0].takes[0]?.clips
+  await page.goto(`/#/project/${projectId}`)
+  await expect(page.locator('.track .take-status')).toHaveText(/^0:06/)
+  // The device warnings appear once the camera is open and move the timeline down: wait for them.
+  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
+  const canvas = page.locator('.lanes canvas')
+  await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  const box = await canvas.boundingBox()
+  const lane = box.y + 28 + 38
+  // Press a key and wait until the page has the saved project back.
+  const press = async (key) => {
+    const saved = page.waitForResponse((r) => r.request().method() === 'PUT')
+    await page.keyboard.press(key)
+    await saved
+  }
+
+  // Move the playhead to 2 s (80 px), then split there: no snapping, it's exactly where the playhead is.
+  await page.mouse.click(box.x + 80, box.y + 10)
+  await press('t')
+  expect(await clips()).toEqual([
+    { start: 0, offset: 0, length: 2 },
+    { start: 2, offset: 2, length: null },
+  ])
+
+  await page.mouse.click(box.x + 40, lane)
+  await press('Delete')
+  expect(await clips()).toEqual([{ start: 2, offset: 2, length: null }])
+  await page.mouse.click(box.x + 150, lane)
+  await press('Backspace')
+  await expect(page.locator('.track .take-status')).toHaveText('Empty')
+  await press('ControlOrMeta+z')
+  expect(await clips()).toEqual([{ start: 2, offset: 2, length: null }])
 })
