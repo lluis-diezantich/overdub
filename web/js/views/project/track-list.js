@@ -1,0 +1,165 @@
+import { api } from '../../api.js'
+import { h, toast } from '../../dom.js'
+import { icon, setIcon } from '../../icons.js'
+import { knob } from '../../knob.js'
+import { formatTime } from '../../music.js'
+import { activeTake, clipLength, pieces, sourceTake } from '../../playback.js'
+import { newTrack } from '../../project-state.js'
+import { COLORS } from '../../timeline-view.js'
+
+const IMPORT_TYPES = /\.(mp3|wav|m4a|flac)$/i
+
+// The state of a track's take, whose pieces can come from several recordings: shown as the track's
+// tooltip (the timeline shows converting and problems on the pieces themselves).
+export function trackStatus(track) {
+  const take = activeTake(track)
+  if (!take) return { state: 'empty', text: 'Empty' }
+  const sources = [...new Set(take.clips.map((c) => sourceTake(track, take, c)))].filter(Boolean)
+  const broken = sources.find((k) => k.info?.status === 'error')
+  if (broken) return { state: 'error', text: `Problem: ${broken.info.error}` }
+  if (sources.some((k) => k.info?.status !== 'ready')) return { state: 'converting', text: 'Converting…' }
+  const length = pieces(track).reduce((sum, p) => sum + clipLength(p.clip, p.duration), 0)
+  const estimated = sources.some((k) => k.info.videoSync === 'estimated')
+  return { state: 'ready', text: `${formatTime(length)} recorded${estimated ? ', video sync estimated' : ''}` }
+}
+
+// The track heads next to the timeline (name, mute, solo, volume, delete), with a strip under the last
+// one for adding a track or importing audio as one.
+export function trackList(ctx, { deleteTrack }) {
+  const { state, edit, projectId } = ctx
+  const el = h('div.heads')
+
+  const addButton = h('button.icon-button.sleeve-button', { onclick: () => addTrack() })
+  setIcon(addButton, 'add', 'Add track')
+  const importButton = h(
+    'label.icon-button.sleeve-button',
+    {
+      role: 'button',
+      tabindex: 0,
+      onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), e.currentTarget.click()),
+    },
+    icon('import'),
+    h('input', {
+      type: 'file',
+      accept: '.mp3,.wav,.m4a,.flac,audio/*',
+      multiple: true,
+      hidden: true,
+      onchange: (e) => {
+        importFiles([...e.target.files])
+        e.target.value = ''
+      },
+    }),
+  )
+  importButton.setAttribute('aria-label', 'Import audio (MP3, WAV, M4A, FLAC)')
+  importButton.title = 'Import audio (MP3, WAV, M4A, FLAC)'
+  const sleeve = h('div.track-sleeve', addButton, importButton)
+
+  async function addTrack() {
+    const track = newTrack(state.data.tracks)
+    if (track.gridSlot < 0) return toast('A project can have up to 8 tracks.', 'error')
+    await edit((d) => d.tracks.push(track))
+    ctx.select(track.id, 'only')
+  }
+
+  async function importFiles(files) {
+    for (const file of files) {
+      if (!IMPORT_TYPES.test(file.name)) {
+        toast(`"${file.name}" isn't an MP3, WAV, M4A or FLAC file.`, 'error')
+        continue
+      }
+      const track = { ...newTrack(state.data.tracks), name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) }
+      if (track.gridSlot < 0) return toast('A project can have up to 8 tracks.', 'error')
+      try {
+        // Adding the track and importing into it are one step for undo.
+        const before = state.snapshot()
+        await state.change((d) => d.tracks.push(track), { record: false })
+        const takeId = await state.run(async () => {
+          const res = await api.importAudio(projectId, track.id, file)
+          state.set(res.project)
+          state.history.record(before)
+          return res.takeId
+        })
+        ctx.select(track.id, 'only')
+        ctx.watch(takeId)
+      } catch (e) {
+        toast(`Couldn't import "${file.name}": ${e.message}`, 'error')
+      }
+    }
+  }
+
+  function render() {
+    const update = (track, mutate) => edit((d) => mutate(d.tracks.find((t) => t.id === track.id)))
+    // Mute, solo and volume on a selected track change every selected track.
+    const updateAll = (track, mutate) =>
+      edit((d) => {
+        for (const id of ctx.targets(track)) {
+          const t = d.tracks.find((x) => x.id === id)
+          if (t) mutate(t)
+        }
+      })
+    el.replaceChildren(
+      h('div.ruler-space'),
+      ...state.data.tracks.map((track) => {
+        const status = trackStatus(track)
+        return h(
+          `div.track${ctx.selectedTracks.has(track.id) ? '.selected' : ''}`,
+          {
+            dataset: { track: track.id, state: status.state },
+            title: status.text,
+            onclick: (e) => {
+              // Using a control keeps the selection, so it can apply to all of it.
+              if (e.target.closest('button, input, select, [role=slider]')) return ctx.select(track.id)
+              ctx.select(track.id, e.shiftKey ? 'toggle' : 'only')
+            },
+          },
+          h('input.track-name', {
+            value: track.name,
+            'aria-label': 'Track name',
+            onchange: (e) => update(track, (t) => (t.name = e.target.value)),
+          }),
+          h(
+            'div.ms',
+            h(
+              `button.toggle${track.muted ? '.on' : ''}`,
+              {
+                title: 'Mute',
+                'aria-pressed': String(track.muted),
+                onclick: () => {
+                  const muted = !track.muted
+                  updateAll(track, (t) => (t.muted = muted))
+                },
+              },
+              'M',
+            ),
+            h(
+              `button.toggle.solo${track.solo ? '.on' : ''}`,
+              {
+                title: 'Solo',
+                'aria-pressed': String(track.solo),
+                onclick: () => {
+                  const solo = !track.solo
+                  updateAll(track, (t) => (t.solo = solo))
+                },
+              },
+              'S',
+            ),
+          ),
+          knob(
+            h('div', {
+              oninput: (e) => ctx.previewVolume(ctx.targets(track), e.target.value),
+              onchange: (e) => {
+                const volume = e.target.value
+                updateAll(track, (t) => (t.volume = volume))
+              },
+            }),
+            { value: track.volume, max: 1.5, step: 0.02, color: COLORS[track.gridSlot % COLORS.length] },
+          ),
+          h('button.small.danger.delete-track', { title: 'Delete track', onclick: () => deleteTrack(track) }, '×'),
+        )
+      }),
+      sleeve,
+    )
+  }
+
+  return { el, render, importFiles }
+}

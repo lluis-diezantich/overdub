@@ -1,0 +1,140 @@
+import { api } from '../../api.js'
+import { h, toast } from '../../dom.js'
+import { checkInput, checkOutput, openStream, outputLabel } from '../../devices.js'
+import { setIcon } from '../../icons.js'
+import { newTrack } from '../../project-state.js'
+import { TakeRecorder } from '../../recorder.js'
+
+// The camera preview, input level, device warnings and the Record button, and making a recording.
+export function recordingPanel(ctx) {
+  const { state, engine, player, projectId } = ctx
+  let stream = null
+  let recorder = null
+  let blocked = false
+
+  const preview = h('video.preview', { muted: true, autoplay: true, playsInline: true })
+  const meter = h('div.meter-fill')
+  const deviceList = h('ul.devices')
+  const recordButton = h('button.record.icon-button', { onclick: () => toggle(), disabled: true })
+  setIcon(recordButton, 'record', 'Record (R)')
+
+  engine.onLevel = (level) => {
+    meter.style.width = `${Math.min(100, Math.sqrt(level) * 100)}%`
+    meter.classList.toggle('hot', level > 0.9)
+  }
+
+  async function openDevices() {
+    try {
+      stream = await openStream()
+      preview.srcObject = stream
+      await engine.open(stream)
+      const input = checkInput(stream.getAudioTracks()[0]?.label)
+      const output = checkOutput(await outputLabel())
+      blocked = input.level === 'blocked' || output.level === 'blocked'
+      deviceList.replaceChildren(
+        ...[input, output].filter((c) => c.level !== 'ok').map((c) => h(`li.${c.level}`, c.message)),
+      )
+      if (!ctx.settings.calibration) {
+        deviceList.append(
+          h(
+            'li.unknown',
+            'Not calibrated: new takes will be a little late. ',
+            h('a', { href: '#/calibrate' }, 'Calibrate'),
+          ),
+        )
+      }
+      recordButton.disabled = blocked
+    } catch (e) {
+      recordButton.disabled = true
+      const message =
+        e.name === 'NotAllowedError'
+          ? 'The camera or microphone is blocked. Allow them in the browser, then reload.'
+          : `Couldn't open the camera and microphone: ${e.message}`
+      deviceList.replaceChildren(h('li.blocked', message))
+    }
+  }
+
+  function unavailable(message) {
+    recordButton.title = message
+    deviceList.replaceChildren(h('li.unknown', message))
+  }
+
+  async function toggle() {
+    if (ctx.recording) return stop()
+    if (!stream || blocked) return
+    recordButton.disabled = true
+    try {
+      if (!state.data.tracks.some((t) => t.id === ctx.selectedTrack)) {
+        const track = newTrack(state.data.tracks)
+        if (track.gridSlot < 0) throw new Error('This project already has 8 tracks.')
+        await state.change((p) => p.tracks.push(track))
+        ctx.select(track.id, 'only')
+      }
+      player.stop()
+      const trackId = ctx.selectedTrack
+      const from = player.position
+      recorder = new TakeRecorder(engine, stream)
+      const { playAt } = await recorder.start(state.data, {
+        from,
+        onPlay: (at, from) => player.play(state.data, from, { at, exclude: trackId }),
+        register: (details) =>
+          api
+            .startTake(projectId, { trackId, ...details })
+            .then((res) => res.takeId)
+            .catch((e) => {
+              // The server can't take the recording: stop now rather than record something that's lost.
+              setTimeout(() => ctx.recording && stop())
+              throw e
+            }),
+        send: (takeId, part, at, blob) => api.appendPart(projectId, takeId, part, at, blob),
+      })
+      ctx.setRecording({ trackId, playAt, from })
+      setIcon(recordButton, 'stop', 'Stop (Space)')
+      recordButton.classList.add('on')
+    } catch (e) {
+      toast(e.message, 'error')
+    } finally {
+      recordButton.disabled = false
+    }
+  }
+
+  async function stop() {
+    ctx.setRecording(null)
+    setIcon(recordButton, 'record', 'Record (R)')
+    recordButton.classList.remove('on')
+    recordButton.disabled = true
+    try {
+      // Everything has been sent while recording; this waits for the last second or so.
+      const { takeId, error } = await recorder.stop()
+      if (error) toast(`Part of the recording could not be sent (${error.message}); the rest is kept.`, 'error')
+      const res = await state.run(async () => {
+        const before = state.snapshot()
+        const res = await api.finishTake(projectId, takeId)
+        state.set(res.project)
+        if (res.take.status !== 'error') state.history.record(before)
+        return res
+      })
+      if (res.take.status === 'error') toast(`The take could not be used: ${res.take.error}`, 'error')
+      else ctx.watch(takeId)
+    } catch (e) {
+      toast(`The take could not be saved: ${e.message}`, 'error')
+    } finally {
+      recordButton.disabled = blocked
+    }
+  }
+
+  return {
+    preview,
+    meter,
+    deviceList,
+    recordButton,
+    openDevices,
+    unavailable,
+    toggle,
+    stop,
+    dispose() {
+      recorder?.metronome?.stop()
+      stream?.getTracks().forEach((t) => t.stop())
+    },
+  }
+}

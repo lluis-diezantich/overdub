@@ -36,6 +36,7 @@ Bluetooth headphones, USB audio devices and external cameras aren't supported: t
 ```
 takestack/      Python server: storage, API, background jobs, ffmpeg conversion, calibration
 web/            The page: plain HTML, CSS and JavaScript modules, no build step
+  js/views/     the pages; project.js and project/ are the project page
 tests/          pytest tests for the server
 e2e/            Playwright tests (Chrome, fake camera and microphone)
 docs/           decisions.md (why things are the way they are), manual-tests.md (timing checks)

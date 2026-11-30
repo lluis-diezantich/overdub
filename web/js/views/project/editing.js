@@ -1,0 +1,129 @@
+import { toast } from '../../dom.js'
+import { clipIndexAt, joinNext, nextInTake, removeClip, restoreWhole, sortClips, splitClip } from '../../edits.js'
+import { showMenu } from '../../menu.js'
+import { snapToBeat } from '../../music.js'
+import { activeTake, sourceTake } from '../../playback.js'
+import { dropPiece, dropTake, dropUnused, sourcesOf } from '../../takes.js'
+
+const samePlace = (a, b) => a.start === b.start && a.offset === b.offset && a.length === b.length
+
+// How long the recording each piece of a take comes from is.
+const durationIn = (track, take) => (c) => sourceTake(track, take, c)?.info?.duration ?? null
+
+// Splitting, deleting, moving and joining pieces, and deleting takes and tracks. Edits queue up behind
+// any save in progress, so the pieces to change are found (by id) when the edit runs, not when asked.
+export function editing(ctx) {
+  const { state, edit } = ctx
+
+  function editClips(trackId, takeId, change) {
+    return edit((d) => {
+      const track = d.tracks.find((t) => t.id === trackId)
+      const take = track?.takes.find((k) => k.id === takeId)
+      if (!take) return
+      const before = sourcesOf(take)
+      take.clips = sortClips(change(take.clips))
+      dropUnused(track, before)
+    })
+  }
+
+  // T: split every selected track at the playhead.
+  function splitAtPlayhead() {
+    const at = ctx.player.heardPosition()
+    const splittable = (track) => {
+      const take = activeTake(track)
+      const duration = take && durationIn(track, take)
+      const index = take ? clipIndexAt(take.clips, duration, at) : -1
+      return index >= 0 && duration(take.clips[index]) != null
+    }
+    const ids = [...ctx.selectedTracks].filter((id) => splittable(state.data.tracks.find((t) => t.id === id) ?? {}))
+    if (!ids.length) return toast('Put the playhead over a take on a selected track to split it.')
+    edit((d) => {
+      for (const id of ids) {
+        const track = state.data.tracks.find((t) => t.id === id)
+        const take = d.tracks.find((t) => t.id === id)?.takes.find((k) => k.id === track?.activeTakeId)
+        if (!take) continue
+        const duration = durationIn(track, activeTake(track))
+        take.clips = splitClip(take.clips, clipIndexAt(take.clips, duration, at), at, duration) ?? take.clips
+      }
+    })
+  }
+
+  // Delete: remove every selected piece.
+  function deletePicked() {
+    const picks = ctx.timeline.livePicks()
+    if (!picks.length) return toast('Click a piece of a take first (Shift+click for more), then press Delete.')
+    ctx.timeline.picks = []
+    edit((d) => {
+      for (const { trackId, takeId, clip } of picks) {
+        const track = d.tracks.find((t) => t.id === trackId)
+        if (track) dropPiece(track, takeId, clip.id)
+      }
+    })
+  }
+
+  // Pieces dragged on the timeline.
+  function moveClips(changes) {
+    edit((d) => {
+      for (const { trackId, takeId, clip, to } of changes) {
+        const take = d.tracks.find((t) => t.id === trackId)?.takes.find((k) => k.id === takeId)
+        const i = take ? take.clips.findIndex((c) => c.id === clip.id) : -1
+        if (i >= 0) take.clips[i] = to
+      }
+      for (const { trackId, takeId } of changes) {
+        const take = d.tracks.find((t) => t.id === trackId)?.takes.find((k) => k.id === takeId)
+        if (take) take.clips = sortClips(take.clips)
+      }
+    })
+  }
+
+  function deleteTake(track) {
+    const takeId = track.activeTakeId
+    edit((d) => {
+      const t = d.tracks.find((x) => x.id === track.id)
+      if (t?.takes.some((k) => k.id === takeId)) dropTake(t, takeId)
+    })
+  }
+
+  function deleteTrack(track) {
+    edit((d) => (d.tracks = d.tracks.filter((t) => t.id !== track.id)))
+    ctx.deselect(track.id)
+  }
+
+  // The right-click menu, on the ruler or on a piece.
+  function openMenu(target) {
+    if (ctx.recording) return
+    const { loop } = ctx
+    if (target.kind === 'ruler') {
+      return showMenu(target.event, [
+        { label: loop?.active ? 'Turn loop off' : 'Turn loop on', disabled: !loop, action: () => ctx.toggleLoop() },
+        { label: 'Remove loop', disabled: !loop, action: () => ctx.setLoop(null) },
+      ])
+    }
+    const { trackId, take, index, time, event } = target
+    const track = state.data.tracks.find((t) => t.id === trackId)
+    const duration = durationIn(track, take)
+    const at = event.altKey ? time : snapToBeat(time, state.data)
+    const splitAt = clipIndexAt(take.clips, duration, at) === index ? at : time
+    const split = duration(take.clips[index]) != null ? splitClip(take.clips, index, splitAt, duration) : null
+    const single = take.clips.length === 1
+    const whole = restoreWhole(take.clips, take.info?.placement)
+    showMenu(event, [
+      { label: 'Split here', disabled: !split, action: () => editClips(trackId, take.id, () => split) },
+      single
+        ? { label: 'Delete take', action: () => deleteTake(track) }
+        : { label: 'Delete this piece', action: () => editClips(trackId, take.id, (c) => removeClip(c, index)) },
+      {
+        label: 'Join with next piece',
+        disabled: nextInTake(take.clips, index) < 0,
+        action: () => editClips(trackId, take.id, (c) => joinNext(c, index, duration)),
+      },
+      {
+        label: 'Restore whole take',
+        disabled: take.clips.length === 1 && samePlace(take.clips[0], whole[0]),
+        action: () => editClips(trackId, take.id, () => whole),
+      },
+    ])
+  }
+
+  return { splitAtPlayhead, deletePicked, moveClips, deleteTrack, openMenu }
+}

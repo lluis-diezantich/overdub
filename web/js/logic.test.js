@@ -519,3 +519,47 @@ test('a piece that can never be sent is reported when finishing', async () => {
   upload.push(bytes(1))
   await assert.rejects(upload.finish(), /not recording/)
 })
+
+import { dropPiece, dropTake, usedBy, versions } from './takes.js'
+
+const trackWithRecordings = () => ({
+  activeTakeId: 'a',
+  takes: [
+    {
+      id: 'a',
+      clips: [
+        { id: '1', start: 0 },
+        { id: '2', start: 8, take: 'b' },
+      ],
+    },
+    { id: 'b', clips: [{ id: '3', start: 8 }] },
+  ],
+})
+
+test('a recording added to a take is a source, not a take of its own', () => {
+  const track = trackWithRecordings()
+  assert.deepEqual(
+    versions(track).map((k) => k.id),
+    ['a'],
+  )
+  assert.equal(usedBy(track, 'b'), true)
+  assert.equal(usedBy(track, 'a'), false)
+})
+
+test('deleting the last piece from a recording lets the recording go', () => {
+  const track = trackWithRecordings()
+  dropPiece(track, 'a', '2')
+  assert.deepEqual(
+    track.takes.map((k) => k.id),
+    ['a'],
+  )
+  dropPiece(track, 'a', '1')
+  assert.deepEqual(track.takes, [])
+  assert.equal(track.activeTakeId, null)
+})
+
+test('deleting a take takes the recordings only it uses with it', () => {
+  const track = trackWithRecordings()
+  dropTake(track, 'a')
+  assert.deepEqual(track.takes, [])
+})

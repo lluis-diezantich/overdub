@@ -6,7 +6,6 @@ Suggested order: grid order, pre-roll and a recording indicator.
 
 ## Code
 
-- **`web/js/views/project.js` is about 800 lines.** Split into transport, track list, editing actions, recording and the settings bar.
 
 ## Behaviour
 
@@ -51,3 +50,4 @@ Suggested order: grid order, pre-roll and a recording indicator.
 - **Export speed checked, nothing to change:** on an M4, re-encoding 30 s of 1080p took 4.5 s with the software encoder (libx264, medium, 31 MB) and 4.9 s with the hardware one (h264_videotoolbox, 42 MB). The software encoder already runs at 6–7× real time; its "veryfast" setting would halve that at slightly lower quality per megabyte.
 - **Video grid memory:** a tile now only keeps loaded the recording it shows and the next one due within 3 s; the others are unloaded until needed.
 - **Pieces have ids** (D34) instead of being recognised by their start, offset and length.
+- **The project page is split up:** `views/project.js` (shared state, transport, selection, keys, about 330 lines) with `views/project/` for the title bar, track list, editing actions and recording, and `takes.js` for the take bookkeeping, with unit tests.
