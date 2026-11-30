@@ -27,8 +27,8 @@ test('record a take and see it converted', async ({ page, browserName }) => {
 test('projects can be renamed and deleted', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'New project' }).click()
-  await page.getByLabel('Name').fill('Bass line')
-  await page.getByLabel('Name').press('Tab')
+  await page.getByLabel('Name', { exact: true }).fill('Bass line')
+  await page.getByLabel('Name', { exact: true }).press('Tab')
   await page.getByRole('link', { name: '← Projects' }).click()
   await expect(page.getByRole('link', { name: 'Bass line' })).toBeVisible()
   page.once('dialog', (d) => d.accept())
@@ -132,4 +132,22 @@ test('move and trim takes on the timeline, with undo and redo', async ({ page, r
   // Clicking the ruler moves the playhead.
   await page.mouse.click(box.x + 200, box.y + 10)
   await expect(page.locator('.clock')).toHaveText('0:05')
+})
+
+test('export the split-screen video and the audio', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 2)
+  await page.goto(`/#/project/${projectId}`)
+  await expect(page.locator('.grid .tile')).toHaveCount(2)
+
+  await page.getByRole('button', { name: 'Export video (MP4)' }).click()
+  const status = page.locator('.export-status')
+  await expect(status).toContainText('Done:', { timeout: 90_000 })
+  const href = await status.getByRole('link').getAttribute('href')
+  const video = await request.get(href)
+  expect(video.status()).toBe(200)
+  expect(video.headers()['content-type']).toBe('video/mp4')
+
+  await page.getByRole('button', { name: 'Export audio (WAV)' }).click()
+  await expect(status).toContainText(/Done: .*\.wav/, { timeout: 30_000 })
+  await expect(page.locator('.exports li')).toHaveCount(2)
 })

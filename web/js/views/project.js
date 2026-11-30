@@ -7,6 +7,7 @@ import { activeTake, projectLength } from '../playback.js'
 import { Player } from '../player.js'
 import { VideoGrid } from '../video-grid.js'
 import { TimelineView } from '../timeline-view.js'
+import { ExportPanel } from '../export-panel.js'
 import { browserFamily, ONLY_IN_CHROME, RECORDING_BROWSER } from '../calibration.js'
 import { newTrack, ProjectState } from '../project-state.js'
 import { TakeRecorder } from '../recorder.js'
@@ -451,6 +452,7 @@ export async function projectView(root, projectId) {
         h('span.hint', 'Drag a take to move it, its edges to trim. Snaps to beats; hold Alt for free positioning.'),
       ),
       h('div.timeline', tracksEl, timeline.el),
+      new ExportPanel(projectId, () => state.data).el,
     ),
   )
   render()

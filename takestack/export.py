@@ -1,0 +1,235 @@
+from __future__ import annotations
+
+import logging
+import math
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from .jobs import Job, JobFailed
+from .media import PREVIEW_FPS, SR, align_filter, decode, write_wav
+from .store import NotFound, Project, Store, clip_end
+
+log = logging.getLogger(__name__)
+
+WIDTH, HEIGHT = 1920, 1080
+BORDER = 6
+BORDER_COLOR = '0x14161a'
+LABEL_MARGIN = 16
+
+
+@dataclass
+class Part:
+    track_id: str
+    name: str
+    volume: float
+    grid_slot: int
+    folder: Path
+    info: dict[str, Any]
+    clip: dict[str, Any]
+
+    @property
+    def start(self) -> float:
+        return self.clip['start']
+
+    @property
+    def length(self) -> float:
+        return clip_end(self.clip, self.info['duration']) - self.start
+
+
+def audible(track: dict[str, Any], tracks: list[dict[str, Any]]) -> bool:
+    if track['muted']:
+        return False
+    return track['solo'] or not any(t['solo'] for t in tracks)
+
+
+def plan(project: Project) -> list[Part]:
+    """The clips that make up the export: the active take of every audible track, as on the timeline."""
+    data = project.read()
+    parts = []
+    for track in data['tracks']:
+        if not audible(track, data['tracks']) or track['activeTakeId'] is None:
+            continue
+        take = next(k for k in track['takes'] if k['id'] == track['activeTakeId'])
+        try:
+            info = project.take(take['id'])
+        except NotFound:
+            continue
+        if info.get('status') in ('uploading', 'processing'):
+            raise JobFailed(f'"{track["name"]}" is still being converted; export again when it is ready')
+        if info.get('status') != 'ready':
+            continue
+        for clip in take['clips']:
+            parts.append(
+                Part(
+                    track['id'], track['name'], track['volume'], track['gridSlot'],
+                    project.take_dir(take['id']), info, clip,
+                )
+            )  # fmt: skip
+    return [p for p in parts if p.length > 0]
+
+
+def mix(parts: list[Part], sr: int = SR) -> np.ndarray:
+    """Stereo mix of the parts at their timeline positions and volumes; mono takes go to both sides."""
+    length = max((p.start + p.length for p in parts), default=0.0)
+    out = np.zeros((math.ceil(length * sr), 2), dtype=np.float32)
+    for part in parts:
+        # Like the browser, a mono take plays at full level on both sides (ffmpeg's own upmix is 3 dB lower).
+        audio = decode(part.folder / 'audio.wav', channels=part.info.get('channels', 1), sr=sr)
+        if audio.ndim == 1:
+            audio = np.repeat(audio[:, None], 2, axis=1)
+        first = round(part.clip['offset'] * sr)
+        src = audio[first : first + round(part.length * sr)]
+        dst = round(part.start * sr)
+        src = src[: len(out) - dst]
+        out[dst : dst + len(src)] += src * part.volume
+    return out
+
+
+def grid_layout(count: int) -> tuple[int, int]:
+    """Columns and rows, the same as the page's preview grid."""
+    if count <= 1:
+        return 1, 1
+    if count == 2:
+        return 2, 1
+    if count <= 4:
+        return 2, 2
+    if count <= 6:
+        return 3, 2
+    return 4, 2
+
+
+def video_parts(parts: list[Part]) -> list[Part]:
+    """One tile per track with video, in grid order."""
+    tiles = [p for p in parts if p.info.get('hasVideo')]
+    if len({p.track_id for p in tiles}) != len(tiles):
+        raise JobFailed('takes split into several pieces cannot be exported as video yet')
+    return sorted(tiles, key=lambda p: p.grid_slot)
+
+
+def video_command(
+    parts: list[Part], length: float, audio: Path, out: Path, border: bool, labels: dict[str, Path]
+) -> list[str]:
+    """ffmpeg command for the grid video: every tile cropped to fill, dimmed outside its clip."""
+    cols, rows = grid_layout(len(parts))
+    tile_w, tile_h = WIDTH // cols, HEIGHT // rows
+    pad = BORDER if border else 0
+    inner_w, inner_h = (tile_w - 2 * pad) // 2 * 2, (tile_h - 2 * pad) // 2 * 2
+    inputs: list[str] = []
+    filters = [
+        f'color=c={BORDER_COLOR if border else "black"}:s={WIDTH}x{HEIGHT}:r={PREVIEW_FPS}:d={length:.3f}[bg]'
+    ]
+    last = 'bg'
+    for i, part in enumerate(parts):
+        original = next(part.folder.glob('original.*'))
+        inputs += ['-i', str(original)]
+        start, end, offset = part.start, part.start + part.length, part.clip['offset']
+        filters.append(
+            f'[{i}:v]{align_filter(part.info.get("videoShift", 0.0), None)},'
+            f'trim=start={offset:.6f}:end={offset + part.length:.6f},setpts=PTS-STARTPTS,'
+            f'scale={inner_w}:{inner_h}:force_original_aspect_ratio=increase,crop={inner_w}:{inner_h},setsar=1,'
+            f'tpad=start_duration={start:.6f}:start_mode=clone:stop_duration={max(0.0, length - end):.6f}'
+            f':stop_mode=clone,'
+            f"colorchannelmixer=rr=0.25:gg=0.25:bb=0.25:enable='lt(t,{start:.6f})+gte(t,{end:.6f})'[t{i}]"
+        )
+        x, y = (i % cols) * tile_w + pad, (i // cols) * tile_h + pad
+        filters.append(f'[{last}][t{i}]overlay=x={x}:y={y}:eof_action=pass[o{i}]')
+        last = f'o{i}'
+    n = len(parts)
+    for j, part in enumerate(p for p in parts if p.track_id in labels):
+        index = parts.index(part)
+        inputs += ['-i', str(labels[part.track_id])]
+        x = (index % cols) * tile_w + pad + LABEL_MARGIN
+        y = (index // cols) * tile_h + tile_h - pad - LABEL_MARGIN
+        filters.append(f'[{last}][{n + j}:v]overlay=x={x}:y={y}-h[l{j}]')
+        last = f'l{j}'
+    audio_index = n + sum(1 for p in parts if p.track_id in labels)
+    inputs += ['-i', str(audio)]
+    return [
+        'ffmpeg', '-v', 'error', '-y', *inputs,
+        '-filter_complex', ';'.join(filters),
+        '-map', f'[{last}]', '-map', f'{audio_index}:a',
+        '-t', f'{length:.3f}', '-r', str(PREVIEW_FPS),
+        '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart',
+        '-progress', 'pipe:1', '-nostats', str(out),
+    ]  # fmt: skip
+
+
+def run_with_progress(cmd: list[str], length: float, job: Job, done: float, todo: float) -> None:
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        if line.startswith('out_time_us=') and line.strip() != 'out_time_us=N/A' and length > 0:
+            seconds = int(line.split('=', 1)[1]) / 1e6
+            job.report(done + todo * min(1.0, seconds / length))
+    _, err = proc.communicate()
+    if proc.returncode != 0:
+        log.error('export failed: %s\n%s', ' '.join(cmd), err[-3000:])
+        raise JobFailed('the video could not be made (see the server log)')
+
+
+def file_name(project_name: str, ext: str, now: datetime | None = None) -> str:
+    stem = ' '.join(re.sub(r'[^\w\- ]+', ' ', project_name).split())[:60] or 'export'
+    return f'{stem} {(now or datetime.now()).strftime("%Y-%m-%d %H-%M")}.{ext}'
+
+
+def export_runner(store: Store):
+    def export(job: Job) -> dict[str, Any]:
+        project = store.project(job.project_id)
+        labels_dir = Path(job.params['labelsDir']) if job.params.get('labelsDir') else None
+        try:
+            return run_export(project, job, labels_dir)
+        finally:
+            if labels_dir:
+                shutil.rmtree(labels_dir, ignore_errors=True)
+
+    return export
+
+
+def run_export(project: Project, job: Job, labels_dir: Path | None) -> dict[str, Any]:
+    parts = plan(project)
+    if not parts:
+        raise JobFailed('there is nothing to export: every track is empty or muted')
+    audio = mix(parts)
+    peak = float(np.abs(audio).max()) if len(audio) else 0.0
+    length = len(audio) / SR
+    job.report(0.1)
+    fmt = job.params['format']
+    name = file_name(project.read()['name'], 'mp4' if fmt == 'video' else 'wav')
+    out = project.exports_dir / name
+    project.exports_dir.mkdir(exist_ok=True)
+    tmp = project.exports_dir / f'.{name}.tmp.{"mp4" if fmt == "video" else "wav"}'
+    try:
+        if fmt == 'audio':
+            write_wav(tmp, audio)
+        else:
+            tiles = video_parts(parts)
+            if not tiles:
+                raise JobFailed('none of the audible tracks has video; export audio only instead')
+            mix_file = project.exports_dir / '.mix.wav'
+            write_wav(mix_file, audio)
+            labels = {}
+            if labels_dir:
+                labels = {p.track_id: labels_dir / f'{p.track_id}.png' for p in tiles}
+                labels = {k: v for k, v in labels.items() if v.is_file()}
+            try:
+                cmd = video_command(tiles, length, mix_file, tmp, job.params.get('border', False), labels)
+                run_with_progress(cmd, length, job, 0.1, 0.9)
+            finally:
+                mix_file.unlink(missing_ok=True)
+        tmp.replace(out)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {
+        'file': name,
+        'url': f'/api/projects/{project.id}/exports/{name}',
+        'length': round(length, 3),
+        'clipped': peak > 1.0,
+    }

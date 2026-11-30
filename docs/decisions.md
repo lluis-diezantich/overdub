@@ -77,3 +77,11 @@ The ruler, waveforms, clips and playhead are drawn on a single canvas covering o
 ## D19 — Undo works on whole-project snapshots (2026-11-30, accepted)
 
 Before each change the page keeps a copy of the editable project; undo saves that copy back to the server (with the current revision). This covers every kind of edit, including recording and deleting takes, without separate undo code for each. Takes removed by undo stay on disk until the project is next opened (D6). The history lasts until the page is closed, up to 200 steps.
+
+## D20 — The export mix is done in Python, the video by ffmpeg (2026-11-30, accepted)
+
+The mixed audio is built with numpy, sample by sample, from the same clips, mute/solo rules and volumes as playback; mono takes go to both sides at full level as in the browser (ffmpeg's own mono-to-stereo is 3 dB quieter). The mix is written as a WAV and used as is for "export audio only" (32-bit float, so nothing clips) and encoded to AAC for the video. Exact placement is tested to the sample, which an ffmpeg filter graph would make hard. ffmpeg builds the 1080p grid from the original camera files with the same time shift as the playback copies (D11); outside its clip a tile holds its first or last frame, dimmed, like the preview. A take with several clips can't be exported as video yet. The export says if the mix goes over full scale.
+
+## D21 — Track-name labels are drawn by the page (2026-11-30, accepted)
+
+The Homebrew ffmpeg build has no text drawing (`drawtext`), so the page draws each label on a canvas, in its own font, and sends it as a PNG with the export request; ffmpeg only overlays the images. This needs no font setup on the server and the labels look the same as in the preview.

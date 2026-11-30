@@ -1,10 +1,10 @@
 # takestack
 
-A local app for recording music in layers with video: record a part, record the next one while hearing the first in headphones, and (soon) export a split-screen video of all the takes.
+A local app for recording music in layers with video: record a part, record the next one while hearing the first in headphones, and export a split-screen video of all the takes.
 
 Runs on a Mac laptop, using the built-in camera, built-in microphone and wired headphones. Everything stays on your computer.
 
-**Status:** early. Projects, delay calibration, recording takes with video (over earlier ones), playing all tracks together in a video grid with mute, solo and volume, and the timeline (move, trim, zoom, undo) work. Export and import are still to come.
+**Status:** early. Projects, delay calibration, recording takes with video (over earlier ones), playing all tracks together in a video grid with mute, solo and volume, the timeline (move, trim, zoom, undo) and export work. Importing audio files is still to come.
 
 ## Setup
 
@@ -21,6 +21,7 @@ Projects are saved in `data/` next to the code. Use `--data <folder>` to keep th
 3. Pick a track (or add one) and press **Record** (or **R**). With count-in on, you get one bar of clicks first; the other tracks play in your headphones from the playhead. Press **Stop** (or **Space**) when done.
 4. **Space** plays and pauses, **Enter** goes back to the start. **M** mutes a track, **S** solos it.
 5. On the timeline, click the ruler to move the playhead, drag a take to move it and drag its edges to trim it. Moves snap to beats; hold **Alt** for free positioning. Pinch or use **−**/**+** to zoom, scroll sideways to move along. **⌘Z** undoes, **⇧⌘Z** redoes.
+6. **Export** makes a 1080p MP4 with every audible track that has video in a grid, and the mixed audio (the click is never included), or the mix alone as a WAV. Files are saved in the project's `exports/` folder and offered for download.
 
 **Record in Chrome.** Firefox can open, play, edit and export projects, but its recording delay drifts by several milliseconds, so recording is turned off there.
 

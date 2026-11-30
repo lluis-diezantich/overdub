@@ -1,0 +1,210 @@
+from __future__ import annotations
+
+import base64
+import json
+import subprocess
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from takestack.export import export_runner, file_name, grid_layout, mix, plan
+from takestack.jobs import Job, JobFailed, Jobs
+from takestack.media import SR, convert_runner, decode, write_wav
+from takestack.store import Project, Store
+
+from .conftest import Client
+from .test_media import clicks, make_recording
+
+
+def track(i: int, **fields: Any) -> dict[str, Any]:
+    return {
+        'id': f'{i:012x}',
+        'name': f'Track {i + 1}',
+        'muted': False,
+        'solo': False,
+        'volume': 1.0,
+        'gridSlot': i,
+        'activeTakeId': None,
+        'takes': [],
+        **fields,
+    }
+
+
+def project_with(store: Store, *tracks: dict[str, Any]) -> Project:
+    project = store.create({'name': 'Song: "one"/two'})
+    data = project.read()
+    data['tracks'] = list(tracks)
+    project.write(data)
+    return project
+
+
+def audio_take(store: Store, project: Project, track_id: str, audio: np.ndarray, clip: dict[str, Any]) -> str:
+    info = {
+        'kind': 'import',
+        'status': 'ready',
+        'hasVideo': False,
+        'duration': len(audio) / SR,
+        'channels': audio.ndim,
+    }
+    take_id = store.add_take(project.id, track_id, info, clip)
+    write_wav(project.take_dir(take_id) / 'audio.wav', audio)
+    return take_id
+
+
+def test_mix_places_takes_at_their_clip_positions_and_volumes(store: Store) -> None:
+    project = project_with(store, track(0, volume=0.5), track(1))
+    ones = np.ones(3 * SR, np.float32)
+    audio_take(store, project, track(0)['id'], ones * 0.5, {'start': 1.0, 'offset': 0.5, 'length': 1.0})
+    stereo = np.stack([np.full(SR, 0.1), np.full(SR, -0.1)], axis=1).astype(np.float32)
+    audio_take(store, project, track(1)['id'], stereo, {'start': 1.5, 'offset': 0.0, 'length': None})
+
+    out = mix(plan(project))
+
+    assert out.shape == (round(2.5 * SR), 2)
+    assert np.all(out[:SR] == 0)
+    assert np.allclose(out[SR : round(1.5 * SR)], 0.25)
+    assert np.allclose(out[round(1.5 * SR) : 2 * SR], [0.35, 0.15])
+    assert np.allclose(out[2 * SR :], [0.1, -0.1])
+
+
+def test_plan_follows_mute_and_solo(store: Store) -> None:
+    project = project_with(store, track(0), track(1, muted=True), track(2), track(3))
+    clip = {'start': 0.0, 'offset': 0.0, 'length': None}
+    for i in range(3):
+        audio_take(store, project, track(i)['id'], np.zeros(SR, np.float32), clip)
+    assert [p.track_id for p in plan(project)] == [track(0)['id'], track(2)['id']]
+
+    data = project.read()
+    data['tracks'][2]['solo'] = True
+    project.write(data)
+    assert [p.track_id for p in plan(project)] == [track(2)['id']]
+
+
+def test_export_waits_for_conversions(store: Store) -> None:
+    project = project_with(store, track(0))
+    store.add_take(
+        project.id, track(0)['id'], {'status': 'processing'}, {'start': 0, 'offset': 0, 'length': None}
+    )
+    with pytest.raises(JobFailed, match='still being converted'):
+        plan(project)
+
+
+def test_audio_export_is_the_exact_mix(store: Store) -> None:
+    project = project_with(store, track(0))
+    audio = clicks([0.2, 0.7], 1.0)
+    audio_take(store, project, track(0)['id'], audio, {'start': 0.25, 'offset': 0.0, 'length': None})
+
+    result = export_runner(store)(Job('j', 'export', project.id, 'audio', {'format': 'audio'}))
+
+    out = decode(project.exports_dir / result['file'], channels=2)
+    assert result['file'].startswith('Song one two ')
+    assert result['clipped'] is False
+    assert np.array_equal(out[round(0.25 * SR) :, 0], audio)
+    assert not any(f.name.startswith('.') for f in project.exports_dir.iterdir())
+
+
+def test_nothing_to_export(store: Store) -> None:
+    project = project_with(store, track(0, muted=True))
+    with pytest.raises(JobFailed, match='nothing to export'):
+        export_runner(store)(Job('j', 'export', project.id, 'audio', {'format': 'audio'}))
+
+
+def recorded_take(store: Store, project: Project, track_id: str, flash_at: float) -> str:
+    """A converted camera take with a white frame `flash_at` seconds into the take."""
+    info = {'kind': 'recording', 'status': 'processing', 'hasVideo': True, 'mediaStart': -0.3}
+    take_id = store.add_take(project.id, track_id, info, {'start': 0, 'offset': 0, 'length': None})
+    folder = project.take_dir(take_id)
+    capture = clicks([0.5, 1.5, 2.5], 4.0, noise=0.01)
+    write_wav(folder / 'capture.wav', capture)
+    make_recording(folder / 'original.webm', capture, media_offset=0.3, flash_at=0.3 + flash_at)
+    convert_runner(store)(Job('c', 'convert', project.id, take_id))
+    return take_id
+
+
+def brightness(path: Path, crop: str) -> np.ndarray:
+    raw = subprocess.run(
+        ['ffmpeg', '-v', 'error', '-i', str(path), '-vf', f'crop={crop},scale=8:8',
+         '-f', 'rawvideo', '-pix_fmt', 'gray', '-'],
+        capture_output=True, check=True,
+    ).stdout  # fmt: skip
+    return np.frombuffer(raw, np.uint8).reshape(-1, 64).mean(axis=1)
+
+
+def test_video_export_places_each_tile_in_time(store: Store) -> None:
+    project = project_with(store, track(0), track(1))
+    left = recorded_take(store, project, track(0)['id'], flash_at=1.0)
+    right = recorded_take(store, project, track(1)['id'], flash_at=2.0)
+    data = project.read()
+    # The left take starts 2 s in, skipping 0.5 s: its flash is at 2.5 s. The right one is untouched: 2.0 s.
+    data['tracks'][0]['takes'][0]['clips'] = [{'start': 2.0, 'offset': 0.5, 'length': 3.0}]
+    project.write(data)
+    assert project.take(left)['videoSync'] == project.take(right)['videoSync'] == 'matched'
+
+    job = Job('j', 'export', project.id, 'video', {'format': 'video', 'border': True})
+    result = export_runner(store)(job)
+
+    out = project.exports_dir / result['file']
+    meta = json.loads(
+        subprocess.run(
+            ['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', str(out)],
+            capture_output=True, check=True,
+        ).stdout
+    )  # fmt: skip
+    video, audio = sorted(meta['streams'], key=lambda s: s['codec_type'] != 'video')
+    assert (video['codec_name'], video['width'], video['height']) == ('h264', 1920, 1080)
+    assert audio['codec_name'] == 'aac'
+    assert float(meta['format']['duration']) == pytest.approx(5.0, abs=0.1)
+    assert job.progress > 0.9
+    assert int(np.argmax(brightness(out, '960:1080:0:0'))) == 75
+    assert int(np.argmax(brightness(out, '960:1080:960:0'))) == 60
+    # Before its clip starts the left tile shows its first frame, dimmed.
+    assert brightness(out, '960:1080:0:0')[30] < 40
+
+
+def test_labels_are_overlaid(client: Client, store: Store, jobs: Jobs, tmp_path: Path) -> None:
+    project = project_with(store, track(0))
+    recorded_take(store, project, track(0)['id'], flash_at=1.0)
+    png = tmp_path / 'label.png'
+    subprocess.run(
+        ['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=white:s=200x40', '-frames:v', '1', str(png)],
+        check=True,
+    )
+    label = 'data:image/png;base64,' + base64.b64encode(png.read_bytes()).decode()
+    bad = {'kind': 'video', 'labels': {track(0)['id']: 'data:image/png;base64,AAAA'}}
+    assert client.json('POST', f'/api/projects/{project.id}/export', bad)[0] == 400
+
+    body = {'kind': 'video', 'labels': {track(0)['id']: label}}
+    code, public = client.json('POST', f'/api/projects/{project.id}/export', body)
+    assert code == 202
+    job = jobs.get(public['id'])
+    assert job is not None
+    labels_dir = Path(job.params['labelsDir'])
+    result = export_runner(store)(job)
+
+    out = project.exports_dir / result['file']
+    # One tile fills the frame; the label sits 16 px in from its bottom-left corner.
+    assert brightness(out, '200:40:16:1024')[0] > 240
+    assert brightness(out, '200:40:400:500')[0] < 40
+    assert not labels_dir.exists()
+
+
+def test_grid_layout_matches_the_page() -> None:
+    assert [grid_layout(n) for n in range(1, 9)] == [
+        (1, 1),
+        (2, 1),
+        (2, 2),
+        (2, 2),
+        (3, 2),
+        (3, 2),
+        (4, 2),
+        (4, 2),
+    ]
+
+
+def test_export_file_names_are_safe() -> None:
+    when = datetime(2026, 11, 30, 9, 5)
+    assert file_name('../My song?', 'mp4', when) == 'My song 2026-11-30 09-05.mp4'
+    assert file_name('???', 'wav', when) == 'export 2026-11-30 09-05.wav'

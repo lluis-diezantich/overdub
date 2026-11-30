@@ -36,5 +36,8 @@ export const api = {
     call('POST', `/api/calibrate?times=${times.map((t) => t.toFixed(6)).join(',')}`, wav, {
       'Content-Type': 'audio/wav',
     }),
+  export: (id, body) => call('POST', `${p(id)}/export`, body),
+  exportJob: (id, jobId) => call('GET', `${p(id)}/export/${jobId}`),
+  exports: (id) => call('GET', `${p(id)}/exports`),
   takeUrl: (id, takeId, kind) => `${p(id)}/takes/${takeId}/${kind}`,
 }

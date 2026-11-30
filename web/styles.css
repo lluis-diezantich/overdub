@@ -443,3 +443,48 @@ button.toggle.solo.on {
   border-color: var(--rec);
   color: #f3a395;
 }
+
+.export {
+  margin-top: 24px;
+  padding: 16px;
+  background: var(--panel);
+  border-radius: var(--radius);
+}
+
+.export h2 {
+  margin: 0 0 10px;
+  font-size: 1.1rem;
+}
+
+.export .buttons,
+.export-options {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.progress {
+  height: 6px;
+  background: var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.export.working .progress,
+.export .progress:has(.progress-fill[style*='100%']) {
+  visibility: visible;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width 200ms linear;
+}
+
+.exports {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+}

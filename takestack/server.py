@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import mimetypes
@@ -26,6 +27,7 @@ RECORDING_TYPES = {'video/webm': 'webm', 'video/mp4': 'mp4', 'audio/webm': 'webm
 IMPORT_TYPES = ('mp3', 'wav', 'm4a', 'flac')
 TAKE_FILES = {'video': 'video.mp4', 'audio': 'audio.wav', 'peaks': 'peaks.json'}
 EXPORT_NAME = re.compile(r'[\w\- ]{1,80}\.(mp4|wav)')
+PNG_DATA_URL = 'data:image/png;base64,'
 
 Query = dict[str, list[str]]
 
@@ -143,6 +145,15 @@ class Handler(BaseHTTPRequestHandler):
                 if job is None or job.project_id != store.project(pid).id or job.kind != 'export':
                     raise NotFound(job_id)
                 self._json(200, job.public())
+            case ['projects', pid, 'exports']:
+                folder = store.project(pid).exports_dir
+                files = (
+                    [f for f in folder.iterdir() if EXPORT_NAME.fullmatch(f.name)] if folder.is_dir() else []
+                )
+                files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+                self._json(
+                    200, [{'file': f.name, 'url': f'/api/projects/{pid}/exports/{f.name}'} for f in files]
+                )
             case ['projects', pid, 'exports', name] if EXPORT_NAME.fullmatch(name):
                 self._file(store.project(pid).exports_dir / name, 'no-cache', download=True)
             case _:
@@ -285,15 +296,29 @@ class Handler(BaseHTTPRequestHandler):
         return {'takeId': take_id, 'project': project.payload()}
 
     def _export(self, pid: str, body: dict[str, Any]) -> dict[str, Any]:
-        project = self.server.store.project(pid)
+        store = self.server.store
+        project = store.project(pid)
         kind = body.get('kind')
         if kind not in ('video', 'audio'):
             raise InvalidInput('export kind must be video or audio')
-        params = {
-            'format': kind,
-            'border': boolean(body.get('border', False), 'border'),
-            'labels': boolean(body.get('labels', False), 'labels'),
-        }
+        params: dict[str, Any] = {'format': kind, 'border': boolean(body.get('border', False), 'border')}
+        labels = obj(body.get('labels', {}), 'labels')
+        if labels:
+            # The page draws the track-name labels, so the export doesn't depend on ffmpeg's font support.
+            folder = store.root / 'tmp' / f'labels-{new_id()}'
+            folder.mkdir(parents=True)
+            for track_id, data in labels.items():
+                check_id(track_id, 'track id')
+                if not isinstance(data, str) or not data.startswith(PNG_DATA_URL):
+                    raise InvalidInput('labels must be PNG images')
+                try:
+                    png = base64.b64decode(data[len(PNG_DATA_URL) :], validate=True)
+                except ValueError:
+                    raise InvalidInput('labels must be PNG images') from None
+                if not png.startswith(b'\x89PNG\r\n\x1a\n'):
+                    raise InvalidInput('labels must be PNG images')
+                (folder / f'{track_id}.png').write_bytes(png)
+            params['labelsDir'] = str(folder)
         job = self.server.jobs.submit('export', project.id, kind, **params)
         return job.public()
 
