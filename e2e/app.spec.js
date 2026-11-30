@@ -128,6 +128,8 @@ test('move and trim takes on the timeline, with undo and redo', async ({ page, r
 })
 
 test('export the split-screen video and the audio', async ({ page, request }) => {
+  // Encoding 1080p video is slow on CI machines.
+  test.setTimeout(300_000)
   const projectId = await projectWithTakes(request, 2)
   await page.goto(`/#/project/${projectId}`)
   await expect(page.locator('.grid .tile')).toHaveCount(2)
@@ -135,18 +137,18 @@ test('export the split-screen video and the audio', async ({ page, request }) =>
   await page.getByRole('button', { name: 'Export…' }).click()
   await page.getByRole('button', { name: 'Export video (MP4)' }).click()
   const status = page.locator('.export-status')
-  await expect(status).toContainText('Done:', { timeout: 90_000 })
+  await expect(status).toContainText('Done:', { timeout: 120_000 })
   const href = await status.getByRole('link').getAttribute('href')
   const video = await request.get(href)
   expect(video.status()).toBe(200)
   expect(video.headers()['content-type']).toBe('video/mp4')
 
   await page.getByRole('button', { name: 'Export audio (WAV)' }).click()
-  await expect(status).toContainText(/Done: .*\.wav/, { timeout: 30_000 })
+  await expect(status).toContainText(/Done: .*\.wav/, { timeout: 60_000 })
   await expect(page.locator('.exports li')).toHaveCount(2)
 
   await page.getByRole('button', { name: 'Export each track (MP4s)' }).click()
-  await expect(status.getByRole('link')).toHaveCount(2, { timeout: 90_000 })
+  await expect(status.getByRole('link')).toHaveCount(2, { timeout: 180_000 })
   await expect(status).toContainText('- Part 1.mp4')
   await expect(status).toContainText('- Part 2.mp4')
   await expect(page.locator('.exports li')).toHaveCount(4)
