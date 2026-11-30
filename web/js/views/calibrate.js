@@ -12,16 +12,13 @@ import { checkInput, checkOutput, openStream, outputLabel } from '../devices.js'
 import { Engine } from '../engine.js'
 import { encodeWav } from '../wav.js'
 
-const ms = (seconds) => (seconds == null ? null : Math.round(seconds * 10000) / 10)
-
 export async function calibrateView(root) {
   const settings = await api.settings()
   const family = browserFamily(navigator.userAgent)
   const name = browserName(navigator.userAgent)
-  const saved = settings.calibration[family]
+  const saved = settings.calibration
   const engine = new Engine()
   let stream = null
-  let openedAt = 0
   const status = h('p.status')
   const result = h('div.result')
   const devices = h('ul.devices')
@@ -29,8 +26,8 @@ export async function calibrateView(root) {
   const startButton = h('button.big.primary', { onclick: () => run(), disabled: family !== RECORDING_BROWSER }, 'Start')
 
   const current = saved
-    ? `Saved delay for ${name}: ${(saved.seconds * 1000).toFixed(1)} ms (measured ${formatDate(saved.measured)}).`
-    : `Not calibrated in ${name} yet: new takes will be a little late.`
+    ? `Saved delay: ${(saved.seconds * 1000).toFixed(1)} ms (${saved.browser}, measured ${formatDate(saved.measured)}).`
+    : 'Not calibrated yet: new takes will be a little late.'
 
   async function run() {
     startButton.disabled = true
@@ -38,7 +35,6 @@ export async function calibrateView(root) {
     try {
       if (!stream) {
         stream = await openStream({ video: false })
-        openedAt = performance.now()
         await engine.open(stream)
         const input = checkInput(stream.getAudioTracks()[0]?.label)
         const output = checkOutput(await outputLabel())
@@ -58,15 +54,10 @@ export async function calibrateView(root) {
       const { chunks } = await engine.stopCapture(end)
       status.textContent = 'Measuring…'
       const measured = await api.calibrate(times, encodeWav(chunks, engine.rate))
-      const details = {
-        micOpenSeconds: Math.round((performance.now() - openedAt) / 100) / 10,
-        outputLatencyMs: ms(engine.ctx.outputLatency),
-        baseLatencyMs: ms(engine.ctx.baseLatency),
-      }
       const verdict = judge(measured)
       status.textContent = verdict.message
-      history.append(h('li', historyLine(measured, details)))
-      if (verdict.ok) result.append(h('button.big', { onclick: () => save(measured, details) }, 'Use this delay'))
+      history.append(h('li', historyLine(measured)))
+      if (verdict.ok) result.append(h('button.big', { onclick: () => save(measured) }, 'Use this delay'))
       result.append(h('p.meta', `Found ${measured.found} of ${measured.clicks} clicks.`))
     } catch (e) {
       status.textContent =
@@ -77,22 +68,20 @@ export async function calibrateView(root) {
     }
   }
 
-  function historyLine(m, d) {
+  function historyLine(m) {
     const delay = m.latencyMs == null ? 'no result' : `${m.latencyMs.toFixed(1)} ms ±${m.spreadMs}`
-    const reported = d.outputLatencyMs == null ? 'not reported' : `${d.outputLatencyMs} ms`
-    return `${delay}, ${m.found}/${m.clicks} clicks, microphone open ${d.micOpenSeconds} s, browser's output delay ${reported}, sample rate ${engine.rate} Hz`
+    return `${delay}, ${m.found} of ${m.clicks} clicks`
   }
 
-  async function save(measured, details) {
-    await api.saveCalibration(family, {
+  async function save(measured) {
+    await api.saveCalibration({
       seconds: measured.latencyMs / 1000,
       spreadMs: measured.spreadMs,
       clicks: measured.found,
       browser: name,
       measured: new Date().toISOString(),
-      ...details,
     })
-    toast(`Saved for ${name}. New takes will be shifted by this delay.`)
+    toast(`Saved. New takes will be shifted by this delay.`)
     location.hash = '#/'
   }
 

@@ -493,9 +493,12 @@ class Store:
             settings = read_json(self.settings_file)
         except NotFound:
             settings = {}
-        # Before calibrations were kept per browser there was a single `latency`; it can't be assigned.
         settings.pop('latency', None)
-        settings.setdefault('calibration', {})
+        calibration = settings.get('calibration')
+        # Calibrations used to be kept per browser; only Chrome records now (D22).
+        if isinstance(calibration, dict) and 'seconds' not in calibration:
+            calibration = calibration.get('chrome')
+        settings['calibration'] = calibration or None
         return settings
 
     def save_settings(self, settings: dict[str, Any]) -> None:

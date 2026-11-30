@@ -126,29 +126,27 @@ def test_unknown_routes_are_404(client: Client) -> None:
     assert client.json('DELETE', '/api/projects')[0] == 404
 
 
-def test_calibration_is_saved_per_browser(client: Client) -> None:
-    assert client.json('GET', '/api/settings') == (200, {'calibration': {}})
-    chrome = {
+def test_calibration_is_saved(client: Client, store: Store) -> None:
+    assert client.json('GET', '/api/settings') == (200, {'calibration': None})
+    calibration = {
         'seconds': 0.0726,
         'spreadMs': 0.01,
         'clicks': 16,
         'browser': 'Chrome 142',
-        'measured': '2026-11-30',
+        'measured': 'today',
     }
-    firefox = chrome | {
-        'seconds': 0.0765,
-        'browser': 'Firefox 145',
-        'micOpenSeconds': 41.5,
-        'outputLatencyMs': 12,
-    }
-    assert client.json('PUT', '/api/calibration/chrome', chrome)[0] == 200
-    code, settings = client.json('PUT', '/api/calibration/firefox', firefox)
+    code, settings = client.json('PUT', '/api/calibration', calibration)
     assert code == 200
-    assert settings['calibration']['chrome']['seconds'] == 0.0726
-    assert settings['calibration']['chrome']['micOpenSeconds'] is None
-    assert settings['calibration']['firefox']['outputLatencyMs'] == 12
-    assert client.json('PUT', '/api/calibration/firefox', chrome | {'seconds': 3})[0] == 400
-    assert client.json('PUT', '/api/calibration/safari', chrome)[0] == 404
+    assert settings['calibration'] == calibration
+    assert client.json('PUT', '/api/calibration', calibration | {'seconds': 3})[0] == 400
+
+
+def test_calibration_kept_per_browser_is_carried_over(store: Store) -> None:
+    chrome = {'seconds': 0.07, 'spreadMs': 0.1, 'clicks': 16, 'browser': 'Chrome', 'measured': 'x'}
+    store.save_settings({'calibration': {'chrome': chrome, 'firefox': chrome | {'seconds': 0.08}}})
+    assert store.settings()['calibration'] == chrome
+    store.save_settings({'calibration': {'firefox': chrome}})
+    assert store.settings()['calibration'] is None
 
 
 def test_status_reports_ffmpeg(client: Client) -> None:

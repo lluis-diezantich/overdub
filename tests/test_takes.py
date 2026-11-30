@@ -63,8 +63,7 @@ def new_take(client: Client, project: dict[str, Any], **extra: Any) -> tuple[dic
 
 def test_new_take_is_placed_with_latency_correction(client: Client, project: dict[str, Any]) -> None:
     latency = {'seconds': 0.03, 'spreadMs': 1, 'clicks': 8, 'browser': 'x', 'measured': 'today'}
-    client.json('PUT', '/api/calibration/firefox', latency)
-    client.json('PUT', '/api/calibration/chrome', latency | {'seconds': 0.5})
+    client.json('PUT', '/api/calibration', latency)
     body = editable(project) | {'latencyAdjustMs': 5}
     _, project = client.json('PUT', f'/api/projects/{project["id"]}', body)
 

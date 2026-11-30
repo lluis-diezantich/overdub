@@ -4,13 +4,10 @@ Ideas and known gaps, not yet planned. ⚠️ marks bugs or gaps in what already
 
 Suggested order: grid order, pre-roll and a recording indicator.
 
-Done: takes-per-track limit raised (1,000), recordings stream to disk while they're made (D32), the page only draws while something moves.
-
 ## Code
 
 - **Pieces are identified by their exact numbers** (start, offset, length). This is fragile and caused several of the races found in testing. Give each piece an id.
 - **`web/js/views/project.js` is about 800 lines.** Split into transport, track list, editing actions, recording and the settings bar.
-- **Leftovers:** the Take menu kept for old projects, Firefox calibration paths on the server, per-browser calibration now that the app is Chrome-only.
 - **Video grid:** each tile keeps one `<video>` per recording its pieces come from, which adds up after many re-recordings.
 - **Export speed:** use the Mac's hardware H.264 encoder (`h264_videotoolbox`) instead of software encoding.
 - **Browser tests:** share the "wait for the save" helpers instead of duplicating them, and replace fixed-time waits.
@@ -47,3 +44,10 @@ Done: takes-per-track limit raised (1,000), recordings stream to disk while they
 - **Practice aids from tocardoida:** section markers, slower playback, a tuner.
 - **Projects:** duplicate a project; back up or move one as a single file.
 - **Spec leftovers:** a video thumbnail strip on the timeline ("if cheap"); acceptance checks still to run on the laptop: no drift over a 5-minute take (criterion 3) and the export playing in QuickTime (criterion 6).
+
+## Done
+
+- ⚠️ **Takes per track were limited** to 100 (and 64 pieces per take), so a track recorded on many times would stop saving. Now 1,000 of each, and saving reads each take once.
+- ⚠️ **A recording could be lost** if the tab crashed or closed before the upload finished. Recordings now stream to the server while they're made, and the server finishes abandoned ones (D32). Takes are no longer limited to about 30 minutes.
+- **The page redrew about 60 times a second when idle.** It now draws only while playing, recording or dragging, and once after a change.
+- **Leftovers removed:** the Take menu for old projects, Firefox calibration paths and diagnostics, per-browser calibration (D33).

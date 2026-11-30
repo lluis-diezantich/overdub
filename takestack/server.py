@@ -64,12 +64,8 @@ class App(ThreadingHTTPServer):
         self.status = status
 
 
-BROWSERS = ('chrome', 'firefox', 'other')
-
-
-def recording_latency(store: Store, project: dict[str, Any], browser: str) -> float:
-    """Browsers have different delays on the same laptop, so each has its own calibration."""
-    calibration = store.settings().get('calibration', {}).get(browser) or {}
+def recording_latency(store: Store, project: dict[str, Any]) -> float:
+    calibration = store.settings()['calibration'] or {}
     return float(calibration.get('seconds', 0.0)) + project['latencyAdjustMs'] / 1000
 
 
@@ -194,8 +190,8 @@ class Handler(BaseHTTPRequestHandler):
     def _put(self, parts: list[str], _: Query) -> bool:
         store = self.server.store
         match parts:
-            case ['api', 'calibration', browser] if browser in BROWSERS:
-                self._json(200, self._save_calibration(browser, obj(self._json_body(), 'calibration')))
+            case ['api', 'calibration']:
+                self._json(200, self._save_calibration(obj(self._json_body(), 'calibration')))
             case ['api', 'projects', pid]:
                 self._json(200, store.update(pid, obj(self._json_body(), 'project')))
             case _:
@@ -229,16 +225,13 @@ class Handler(BaseHTTPRequestHandler):
         mime_type = str(body.get('mimeType') or 'video/webm').split(';')[0].strip()
         if mime_type not in RECORDING_TYPES:
             raise HttpError(415, 'unsupported recording format')
-        browser = body.get('browser')
-        if browser not in BROWSERS:
-            raise InvalidInput('browser must be chrome, firefox or other')
         if record_from < record_start:
             raise InvalidInput('recording position is before the recording start')
         project = store.project(pid)
         data = project.read()
         if not any(t['id'] == track_id for t in data['tracks']):
             raise InvalidInput('unknown track')
-        latency = recording_latency(store, data, browser)
+        latency = recording_latency(store, data)
         # The recording is heard `latency` seconds late, so sample s belongs at recordStart + s - latency.
         placement = {'start': record_from, 'offset': record_from - (record_start - latency), 'length': None}
         info = {
@@ -251,7 +244,6 @@ class Handler(BaseHTTPRequestHandler):
             'sampleRate': sample_rate,
             'duration': None,
             'latency': latency,
-            'browser': browser,
             'recordStart': record_start,
             'mediaStart': media_start,
             'error': None,
@@ -356,25 +348,18 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             path.unlink(missing_ok=True)
 
-    def _save_calibration(self, browser: str, body: dict[str, Any]) -> dict[str, Any]:
-        def optional(key: str, what: str) -> float | None:
-            return None if body.get(key) is None else number(body.get(key), what, 0, 10_000)
-
+    def _save_calibration(self, body: dict[str, Any]) -> dict[str, Any]:
         calibration = {
             'seconds': number(body.get('seconds'), 'latency', 0, 1),
             'spreadMs': number(body.get('spreadMs'), 'latency spread', 0, 1000),
             'clicks': int(number(body.get('clicks'), 'click count', 1, 1000)),
             'browser': text(body.get('browser'), 'browser', 200),
             'measured': text(body.get('measured'), 'date', 40),
-            # Details the browser reports, kept to understand delays that change between sessions.
-            'micOpenSeconds': optional('micOpenSeconds', 'microphone open time'),
-            'outputLatencyMs': optional('outputLatencyMs', 'output latency'),
-            'baseLatencyMs': optional('baseLatencyMs', 'base latency'),
         }
         store = self.server.store
         with store.lock:
             settings = store.settings()
-            settings.setdefault('calibration', {})[browser] = calibration
+            settings['calibration'] = calibration
             store.save_settings(settings)
         return settings
 

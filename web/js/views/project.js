@@ -147,7 +147,7 @@ export async function projectView(root, projectId) {
       deviceList.replaceChildren(
         ...[input, output].filter((c) => c.level !== 'ok').map((c) => h(`li.${c.level}`, c.message)),
       )
-      if (!settings.calibration[browserFamily(navigator.userAgent)]) {
+      if (!settings.calibration) {
         deviceList.append(
           h(
             'li.unknown',
@@ -189,7 +189,7 @@ export async function projectView(root, projectId) {
         onPlay: (at, from) => player.play(state.data, from, { at, exclude: trackId }),
         register: (details) =>
           api
-            .startTake(projectId, { trackId, browser: browserFamily(navigator.userAgent), ...details })
+            .startTake(projectId, { trackId, ...details })
             .then((res) => res.takeId)
             .catch((e) => {
               // The server can't take the recording: stop now rather than record something that's lost.
@@ -661,14 +661,6 @@ export async function projectView(root, projectId) {
             }),
             { value: track.volume, max: 1.5, step: 0.02, color: COLORS[track.gridSlot % COLORS.length] },
           ),
-          versions(track).length > 1 &&
-            h(
-              'select',
-              { 'aria-label': 'Take', onchange: (e) => update(track, (t) => (t.activeTakeId = e.target.value)) },
-              versions(track).map((k, i) =>
-                h('option', { value: k.id, selected: k.id === track.activeTakeId }, `Take ${i + 1}`),
-              ),
-            ),
           h('button.small.danger.delete-track', { title: 'Delete track', onclick: () => deleteTrack(track) }, '×'),
         )
       }),
