@@ -360,3 +360,50 @@ test('a tile only keeps the videos it shows or is about to show', async ({ page,
   expect(await loaded()).toBeLessThanOrEqual(2)
   await page.keyboard.press(' ')
 })
+
+test('recording counts down through the pre-roll, then shows REC', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 1)
+  const { clips } = server(request, projectId)
+  const { x, ruler } = await openTimeline(page, projectId)
+  const badge = page.locator('.rec-badge')
+  await expect(badge).toBeHidden()
+
+  // From 4 s with the default one-bar pre-roll (2.4 s at 100 BPM): playback starts at 1.6 s, and the
+  // badge counts the beats left until recording starts at 4 s.
+  await page.mouse.click(x(4), ruler)
+  await page.keyboard.press('r')
+  await expect(badge).toHaveText(/^[1-4]$/)
+  await expect(badge).toHaveText(/^● REC 0:0\d$/, { timeout: 5000 })
+  await page.waitForTimeout(1500)
+  const finished = page.waitForResponse((r) => r.url().endsWith('/finish'))
+  await page.keyboard.press(' ')
+  await finished
+  await expect(badge).toBeHidden()
+
+  // The new piece starts at the playhead, not where the pre-roll began.
+  const [before, recorded] = await clips()
+  expect(before).toEqual({ start: 0, offset: 0, length: 4 })
+  expect(recorded.start).toBe(4)
+})
+
+test('pre-roll can be changed in Settings', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 1)
+  await page.goto(`/#/project/${projectId}`)
+  await page.getByLabel('Settings').click()
+  await saving(page, () => page.getByLabel('Pre-roll before recording').selectOption('2'))
+  expect((await server(request, projectId).project()).preRollBars).toBe(2)
+})
+
+test('dragging a tile onto another swaps their places in the grid', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 2)
+  const slots = async () => (await server(request, projectId).tracks()).map((t) => t.gridSlot)
+  await page.goto(`/#/project/${projectId}`)
+  const labels = page.locator('.grid .tile .label')
+  await expect(labels).toHaveText(['Part 1', 'Part 2'])
+  const tiles = page.locator('.grid .tile')
+  await saving(page, () => tiles.nth(1).dragTo(tiles.nth(0)))
+  expect(await slots()).toEqual([1, 0])
+  await expect(labels).toHaveText(['Part 2', 'Part 1'])
+  await saving(page, () => page.keyboard.press('ControlOrMeta+z'))
+  await expect(labels).toHaveText(['Part 1', 'Part 2'])
+})

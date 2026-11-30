@@ -5,7 +5,7 @@ import { encodeWav } from './wav.js'
 import { checkInput, checkOutput } from './devices.js'
 import { browserFamily, browserName, calibrationTimes, judge } from './calibration.js'
 import { editable, freeGridSlot, newId, newTrack } from './project-state.js'
-import { pickMimeType, placement } from './recorder.js'
+import { pickMimeType, placement, preRollFor } from './recorder.js'
 
 const project = { tempo: 120, timeSignature: [4, 4] }
 
@@ -111,6 +111,19 @@ test('new tracks get a free grid position and a valid id', () => {
 test('recording placement puts the count-in before the recording position', () => {
   // Capture started at context time 10; the timeline position 4 played 2 s later (count-in).
   assert.deepEqual(placement({ from: 4, captureStart: 10, playAt: 12 }), { recordStart: 2, recordFrom: 4 })
+})
+
+test('with a pre-roll, playback starts earlier but the take still begins at the playhead', () => {
+  // One bar (2 s at 120 BPM) of pre-roll before position 6, starting at context time 10.
+  assert.deepEqual(placement({ from: 6, playFrom: 4, captureStart: 10, playAt: 10 }), {
+    recordStart: 4,
+    recordFrom: 6,
+  })
+  const p = { tempo: 120, timeSignature: [4, 4], preRollBars: 1 }
+  assert.equal(preRollFor(p, 6), 2)
+  assert.equal(preRollFor(p, 0.5), 0.5)
+  assert.equal(preRollFor({ ...p, preRollBars: 0 }, 6), 0)
+  assert.equal(preRollFor({ ...p, preRollBars: 2 }, 6), 4)
 })
 
 test('recording format prefers WebM, then MP4', () => {

@@ -53,6 +53,7 @@ def test_create_list_open_rename_delete(client: Client, store: Store) -> None:
     assert project['tempo'] == 92
     assert project['timeSignature'] == [4, 4]
     assert project['click'] == {'enabled': True, 'volume': 0.7, 'countIn': False}
+    assert project['preRollBars'] == 1
 
     code, projects = client.json('GET', '/api/projects')
     assert code == 200
@@ -99,6 +100,7 @@ def test_stale_revision_is_rejected_with_the_current_project(client: Client) -> 
         ({'tempo': True}, 'tempo'),
         ({'timeSignature': [4, 3]}, 'beat unit'),
         ({'latencyAdjustMs': 500}, 'fine-tune'),
+        ({'preRollBars': 9}, 'pre-roll'),
         ({'click': {'enabled': 1, 'volume': 0.5, 'countIn': True}}, 'click'),
         ({'tracks': [track(i) for i in range(9)]}, 'too many'),
         ({'tracks': [track(0), track(0)]}, 'grid position'),

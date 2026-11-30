@@ -3,7 +3,8 @@ import { h, toast } from '../../dom.js'
 import { checkInput, checkOutput, openStream, outputLabel } from '../../devices.js'
 import { setIcon } from '../../icons.js'
 import { newTrack } from '../../project-state.js'
-import { TakeRecorder } from '../../recorder.js'
+import { preRollFor, TakeRecorder } from '../../recorder.js'
+import { formatTime, secondsPerBeat } from '../../music.js'
 
 // The camera preview, input level, device warnings and the Record button, and making a recording.
 export function recordingPanel(ctx) {
@@ -15,6 +16,8 @@ export function recordingPanel(ctx) {
   const preview = h('video.preview', { muted: true, autoplay: true, playsInline: true })
   const meter = h('div.meter-fill')
   const deviceList = h('ul.devices')
+  // Over the camera preview while recording: the beats left before recording starts, then REC and the time.
+  const badge = h('div.rec-badge', { hidden: true, role: 'status' })
   const recordButton = h('button.record.icon-button', { onclick: () => toggle(), disabled: true })
   setIcon(recordButton, 'record', 'Record (R)')
 
@@ -74,9 +77,11 @@ export function recordingPanel(ctx) {
       const trackId = ctx.selectedTrack
       const from = player.position
       recorder = new TakeRecorder(engine, stream)
-      const { playAt } = await recorder.start(state.data, {
+      const { playAt, punchAt } = await recorder.start(state.data, {
         from,
-        onPlay: (at, from) => player.play(state.data, from, { at, exclude: trackId }),
+        preRoll: preRollFor(state.data, from),
+        // The track being recorded plays during the pre-roll, then goes quiet where the take begins.
+        onPlay: (at, playFrom) => player.play(state.data, playFrom, { at, exclude: trackId, excludeFrom: from }),
         register: (details) =>
           api
             .startTake(projectId, { trackId, ...details })
@@ -88,7 +93,7 @@ export function recordingPanel(ctx) {
             }),
         send: (takeId, part, at, blob) => api.appendPart(projectId, takeId, part, at, blob),
       })
-      ctx.setRecording({ trackId, playAt, from })
+      ctx.setRecording({ trackId, playAt, punchAt, from })
       setIcon(recordButton, 'stop', 'Stop (Space)')
       recordButton.classList.add('on')
     } catch (e) {
@@ -123,8 +128,19 @@ export function recordingPanel(ctx) {
     }
   }
 
+  function showProgress() {
+    const recording = ctx.recording
+    badge.hidden = !recording
+    if (!recording) return
+    const left = recording.punchAt - engine.now
+    const beat = secondsPerBeat(state.data.tempo, state.data.timeSignature[1])
+    badge.classList.toggle('counting', left > 0)
+    badge.textContent = left > 0 ? String(Math.ceil(left / beat - 1e-6)) : `● REC ${formatTime(-left)}`
+  }
+
   return {
-    preview,
+    camera: h('div.camera', preview, badge),
+    showProgress,
     meter,
     deviceList,
     recordButton,

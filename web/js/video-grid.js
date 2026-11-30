@@ -6,8 +6,10 @@ import { gridLayout, gridTracks, pieces, takeTimeAt, videoCorrection } from './p
 // shown and the next one due are loaded, so a track recorded on many times doesn't hold many videos open.
 const PRELOAD = 3
 export class VideoGrid {
-  constructor(videoUrl) {
+  // `onSwap(trackId, otherTrackId)`: a tile was dragged onto another, to swap their places.
+  constructor(videoUrl, { onSwap = () => {} } = {}) {
     this.videoUrl = videoUrl
+    this.onSwap = onSwap
     this.el = h('div.grid')
     this.tiles = new Map()
   }
@@ -22,7 +24,7 @@ export class VideoGrid {
       let tile = this.tiles.get(track.id)
       if (!tile) {
         tile = { videos: new Map(), label: h('span.label'), el: null, shown: null }
-        tile.el = h('div.tile', tile.label)
+        tile.el = this.draggable(h('div.tile', { title: 'Drag onto another to swap their places' }, tile.label))
       }
       tile.pieces = pieces(track).filter((p) => p.source.info.hasVideo)
       const sources = new Set(tile.pieces.map((p) => p.source.id))
@@ -40,6 +42,7 @@ export class VideoGrid {
         tile.videos.set(id, { video, url: this.videoUrl(id), loaded: false, lead: 0.05, seeked: false })
       }
       tile.label.textContent = track.name
+      tile.el.dataset.track = track.id
       keep.set(track.id, tile)
     }
     for (const [id, tile] of this.tiles) if (!keep.has(id)) for (const v of tile.videos.values()) unload(v.video)
@@ -83,6 +86,29 @@ export class VideoGrid {
         follow(v, t, playing)
       }
     }
+  }
+
+  draggable(el) {
+    el.draggable = true
+    el.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData('application/x-takestack-track', el.dataset.track)
+      e.dataTransfer.effectAllowed = 'move'
+    })
+    const isTile = (e) => e.dataTransfer.types.includes('application/x-takestack-track')
+    el.addEventListener('dragover', (e) => {
+      if (!isTile(e)) return
+      e.preventDefault()
+      el.classList.add('drop-target')
+    })
+    el.addEventListener('dragleave', () => el.classList.remove('drop-target'))
+    el.addEventListener('drop', (e) => {
+      el.classList.remove('drop-target')
+      const from = e.dataTransfer.getData('application/x-takestack-track')
+      if (!from || from === el.dataset.track) return
+      e.preventDefault()
+      this.onSwap(from, el.dataset.track)
+    })
+    return el
   }
 
   pause() {

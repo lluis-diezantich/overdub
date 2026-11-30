@@ -12,10 +12,16 @@ export function pickMimeType(isSupported = (t) => MediaRecorder.isTypeSupported(
   return MIME_TYPES.find(isSupported) ?? ''
 }
 
-// Where a recording sits on the timeline, from the context times of its first sample and of the
-// moment the timeline position `from` plays.
-export function placement({ from, captureStart, playAt }) {
-  return { recordStart: from - (playAt - captureStart), recordFrom: from }
+// Where a recording sits on the timeline. Playback starts at timeline position `playFrom` (before
+// `from` with a pre-roll) at context time `playAt`; the first sample was captured at `captureStart`;
+// the take begins at `from`.
+export function placement({ from, playFrom = from, captureStart, playAt }) {
+  return { recordStart: playFrom - (playAt - captureStart), recordFrom: from }
+}
+
+// How much to play before the playhead: the project's pre-roll bars, but not before the start.
+export function preRollFor(project, from) {
+  return Math.min(from, (project.preRollBars ?? 1) * barLength(project))
 }
 
 // One second of mono 32-bit float audio: how much captured audio is gathered before it's sent.
@@ -30,8 +36,9 @@ export class TakeRecorder {
   }
 
   // `register(details)` creates the take on the server and resolves to its id; `send(takeId, part, at,
-  // blob)` uploads a piece. `onPlay(playAt, from)` lets the caller start the other tracks at the same moment.
-  async start(project, { from = 0, onPlay = () => {}, register, send }) {
+  // blob)` uploads a piece. `onPlay(playAt, playFrom)` lets the caller start the tracks at the same
+  // moment: playback starts `preRoll` seconds before `from`, where the take begins.
+  async start(project, { from = 0, preRoll = 0, onPlay = () => {}, register, send }) {
     const engine = this.engine
     const mimeType = pickMimeType()
     this.hasVideo = this.stream.getVideoTracks().length > 0
@@ -62,8 +69,9 @@ export class TakeRecorder {
     })
     const captureStart = frame / engine.rate
     const playAt = captureStart + countIn
+    const playFrom = from - preRoll
     const timing = {
-      ...placement({ from, captureStart, playAt }),
+      ...placement({ from, playFrom, captureStart, playAt }),
       mediaStart: engine.contextTimeAt(startedAt) - captureStart,
       hasVideo: this.hasVideo,
       mimeType: this.recorder.mimeType || mimeType || 'video/webm',
@@ -72,15 +80,16 @@ export class TakeRecorder {
     register(timing).then(takeId.resolve, takeId.reject)
     // Avoid an unhandled rejection if the take never registers; stop() reports it.
     this.takeId.catch(() => {})
-    const toContext = (t) => playAt + (t - from)
+    const toContext = (t) => playAt + (t - playFrom)
     if (countIn || project.click.enabled) {
       this.metronome = new Metronome(engine, project, toContext, {
-        from: from - countIn,
-        until: project.click.enabled ? Infinity : from,
+        from: playFrom - countIn,
+        until: project.click.enabled ? Infinity : playFrom,
       })
     }
-    onPlay(playAt, from)
-    return { playAt, countIn }
+    onPlay(playAt, playFrom)
+    // `punchAt` is the context time recording takes over, after the count-in and the pre-roll.
+    return { playAt, countIn, punchAt: playAt + preRoll }
   }
 
   // Stop and wait until everything has been sent. Returns the take id and, if part of the recording

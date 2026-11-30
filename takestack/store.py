@@ -23,6 +23,8 @@ ID_RE = re.compile(r'[0-9a-f]{12}')
 # Takes still uploading or converting are only cleaned up once this old (e.g. abandoned uploads).
 STALE_AFTER = timedelta(days=1)
 
+# Bars played before the playhead when recording, so the musician comes in in time.
+DEFAULT_PRE_ROLL = 1
 DEFAULT_CLICK = {'enabled': True, 'volume': 0.7, 'countIn': False}
 
 
@@ -247,6 +249,7 @@ class Project:
     def payload(self) -> dict[str, Any]:
         """The project as sent to the page: project.json plus each take's server-side details."""
         data = self.read()
+        data.setdefault('preRollBars', DEFAULT_PRE_ROLL)
         for track in data['tracks']:
             for take in track['takes']:
                 try:
@@ -317,6 +320,7 @@ class Store:
                     'tempo': tempo,
                     'timeSignature': sig,
                     'latencyAdjustMs': 0.0,
+                    'preRollBars': DEFAULT_PRE_ROLL,
                     'click': dict(DEFAULT_CLICK),
                     'tracks': [],
                 }
@@ -340,6 +344,8 @@ class Store:
                 tempo=number(body.get('tempo'), 'tempo', 20, 300),
                 timeSignature=time_signature(body.get('timeSignature')),
                 latencyAdjustMs=number(body.get('latencyAdjustMs'), 'latency fine-tune', -200, 200),
+                # Projects from before pre-roll existed get the default.
+                preRollBars=integer(body.get('preRollBars', DEFAULT_PRE_ROLL), 'pre-roll', 0, 4),
                 click=click(body.get('click')),
                 tracks=self._tracks(project, body.get('tracks')),
             )

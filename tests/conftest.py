@@ -66,7 +66,7 @@ def client(store: Store, jobs: Jobs, tmp_path: Path) -> Iterator[Client]:
 
 def editable(project: dict[str, Any]) -> dict[str, Any]:
     """The part of a project the page sends back when saving."""
-    keys = ('revision', 'name', 'tempo', 'timeSignature', 'latencyAdjustMs', 'click', 'tracks')
+    keys = ('revision', 'name', 'tempo', 'timeSignature', 'latencyAdjustMs', 'preRollBars', 'click', 'tracks')
     out = {k: json.loads(json.dumps(project[k])) for k in keys}
     for track in out['tracks']:
         for take in track['takes']:

@@ -137,3 +137,15 @@ With recording only in Chrome (D22), the calibration is a single saved value aga
 ## D34 — Pieces have ids (2026-11-30, accepted)
 
 Every piece (clip) now has a 12-character `id` that it keeps when it's moved or trimmed. Splitting gives the right half a new id, joining keeps the first piece's, and restoring a take makes a new one. The page finds pieces by id when selecting, dragging and deleting, instead of by comparing their positions, which broke whenever another edit or a save changed a piece in between. The server gives a new id to a piece sent without one or with a repeated one. Pieces saved before ids existed get one worked out from where they are, so it's the same on every read until the next save stores it.
+
+## D35 — Pre-roll when recording (2026-11-30, accepted)
+
+Recording starts playback a set number of bars before the playhead (`preRollBars` in the project, 0–4, 1 by default; Settings offers off, 1 or 2), but never before the start of the timeline. During the pre-roll the track being recorded plays as it was, then goes quiet at the playhead, where the take begins: the audio captured during the pre-roll is kept in the recording but outside the take's piece, just like a count-in. Projects from before this get the default.
+
+## D36 — A count and a REC badge on the camera preview (2026-11-30, accepted)
+
+While a recording waits for the playhead (count-in and pre-roll), the camera preview shows the beats left in large type; from the playhead on it shows "● REC" and the time recorded. It's worked out from the audio clock each frame.
+
+## D37 — Grid order by dragging tiles (2026-11-30, accepted)
+
+Dragging a tile in the video grid onto another swaps the two tracks' grid positions (`gridSlot`), which the export follows; it's a normal edit, so undo works. The order of tracks on the timeline doesn't change.

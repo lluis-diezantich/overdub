@@ -116,6 +116,20 @@ export function titleBar(ctx) {
         h(
           'div.more-panel',
           field(
+            'Pre-roll before recording',
+            h(
+              'select',
+              { onchange: (e) => edit((d) => (d.preRollBars = Number(e.target.value))) },
+              [0, 1, 2].map((n) =>
+                h(
+                  'option',
+                  { value: n, selected: n === (p.preRollBars ?? 1) },
+                  n ? `${n} bar${n > 1 ? 's' : ''}` : 'Off',
+                ),
+              ),
+            ),
+          ),
+          field(
             'Delay fine-tune (ms)',
             h('input', {
               type: 'number',

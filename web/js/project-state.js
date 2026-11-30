@@ -2,7 +2,7 @@ import { api } from './api.js'
 import { History } from './history.js'
 import { newId } from './ids.js'
 
-const EDITABLE = ['revision', 'name', 'tempo', 'timeSignature', 'latencyAdjustMs', 'click', 'tracks']
+const EDITABLE = ['revision', 'name', 'tempo', 'timeSignature', 'latencyAdjustMs', 'preRollBars', 'click', 'tracks']
 
 export function editable(project) {
   const out = structuredClone(Object.fromEntries(EDITABLE.map((k) => [k, project[k]])))

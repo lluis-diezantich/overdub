@@ -2,7 +2,7 @@
 
 Ideas and known gaps, not yet planned. ⚠️ marks bugs or gaps in what already exists.
 
-Suggested order: grid order, pre-roll and a recording indicator.
+Suggested next: the level meter, the empty-project hint and the shortcuts overlay.
 
 ## Code
 
@@ -10,7 +10,6 @@ Nothing left; see Done.
 
 ## Behaviour
 
-- **Pre-roll when re-recording a section:** hear the track a bar or two before the playhead, while recording still starts at the playhead. Today the track goes silent as soon as Record is pressed.
 - **Click during playback,** not only while recording, and a count-in before playback.
 - **Undo history** is lost when the page reloads.
 - **Delete track (×)** acts at once, without asking (undo works, but it's easy to hit).
@@ -21,7 +20,6 @@ Nothing left; see Done.
 
 ## Visual UI
 
-- **Recording indicator:** a REC badge and elapsed time on the camera preview, and a visible count-in (4-3-2-1).
 - **Level meter:** peak hold and a clipping warning, to set the input level.
 - **Empty project:** a hint of what to do first ("Press R to record").
 - **Device warnings:** a small icon with details on hover instead of full-width bars.
@@ -31,7 +29,6 @@ Nothing left; see Done.
 
 ## Features
 
-- ⚠️ **Grid order:** the spec asks for choosing each track's position in the grid. The data has it (`gridSlot`), but there's no control for it.
 - **Move pieces between tracks** by dragging up or down; copy, paste and duplicate pieces.
 - **Framing per tile:** choose which part of the picture stays visible when cropped; a mirror option.
 - **Export formats:** 720p or 4K, vertical 9:16 or square, other layouts such as picture-in-picture.
@@ -52,3 +49,4 @@ Nothing left; see Done.
 - **Video grid memory:** a tile now only keeps loaded the recording it shows and the next one due within 3 s; the others are unloaded until needed.
 - **Pieces have ids** (D34) instead of being recognised by their start, offset and length.
 - **The project page is split up:** `views/project.js` (shared state, transport, selection, keys, about 330 lines) with `views/project/` for the title bar, track list, editing actions and recording, and `takes.js` for the take bookkeeping, with unit tests.
+- **Pre-roll** when recording (D35), a **count and REC badge** on the camera preview (D36), and **grid order** by dragging tiles (D37).

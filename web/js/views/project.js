@@ -21,7 +21,15 @@ export async function projectView(root, projectId) {
   const state = new ProjectState(await api.openProject(projectId), () => render())
   const engine = new Engine()
   const player = new Player(engine, (takeId) => api.takeUrl(projectId, takeId, 'audio'))
-  const grid = new VideoGrid((takeId) => api.takeUrl(projectId, takeId, 'video'))
+  const grid = new VideoGrid((takeId) => api.takeUrl(projectId, takeId, 'video'), {
+    // Dragging a tile onto another swaps their places in the grid, and in the export.
+    onSwap: (a, b) =>
+      ctx.edit((d) => {
+        const ta = d.tracks.find((t) => t.id === a)
+        const tb = d.tracks.find((t) => t.id === b)
+        if (ta && tb) [ta.gridSlot, tb.gridSlot] = [tb.gridSlot, ta.gridSlot]
+      }),
+  })
   const watching = new Set()
   const volumeOverrides = {}
   let frame = null
@@ -210,6 +218,7 @@ export async function projectView(root, projectId) {
       timeline.follow(pos)
     }
     timeline.draw()
+    recorder.showProgress()
     if (player.isPlaying && !ctx.recording && !ctx.loop?.active && pos > projectLength(state.data) + 0.3) {
       player.stop()
       player.seek(projectLength(state.data))
@@ -292,7 +301,7 @@ export async function projectView(root, projectId) {
         grid.el,
         h(
           'div.side',
-          recorder.preview,
+          recorder.camera,
           h('div.meter', recorder.meter),
           h('div.transport', h('div.time', clock, where), h('div.buttons', playButton, recorder.recordButton)),
         ),

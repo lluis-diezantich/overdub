@@ -41,36 +41,38 @@ export class Player {
     return this.playing != null
   }
 
-  // Start playing from timeline position `from` at context time `at`; `exclude` is a track being recorded.
+  // Start playing from timeline position `from` at context time `at`. `exclude` is a track being recorded:
+  // it plays until `excludeFrom` (where recording starts, after a pre-roll) and is silent from there.
   // With a `loop`, playback goes back to its start each time it reaches its end.
-  play(project, from, { at, exclude = null, loop = null } = {}) {
+  play(project, from, { at, exclude = null, excludeFrom = -Infinity, loop = null } = {}) {
     this.stop()
     const ctx = this.engine.ctx
     at ??= ctx.currentTime + START_DELAY
     const gains = new Map()
     for (const track of project.tracks) {
-      if (track.id === exclude || !pieces(track).length) continue
+      if ((track.id === exclude && excludeFrom <= from) || !pieces(track).length) continue
       const gain = ctx.createGain()
       gain.gain.value = isAudible(track, project.tracks) ? track.volume : 0
       gain.connect(this.engine.master)
       gains.set(track.id, gain)
     }
-    this.playing = { project, exclude, loop, gains, sources: new Set(), segments: [] }
+    this.playing = { project, exclude, excludeFrom, loop, gains, sources: new Set(), segments: [] }
     this.addSegment(firstSegment(from, at, loop))
     this.extend()
   }
 
   addSegment(segment) {
-    const { project, gains, sources } = this.playing
+    const { project, gains, sources, exclude, excludeFrom } = this.playing
     const ctx = this.engine.ctx
     this.playing.segments.push(segment)
     if (this.playing.segments.length > 8) this.playing.segments.shift()
     for (const track of project.tracks) {
       const gain = gains.get(track.id)
       if (!gain) continue
+      const to = track.id === exclude ? Math.min(segment.to, excludeFrom) : segment.to
       for (const { clip, source, duration } of pieces(track)) {
         const buffer = this.buffers.get(source.id)
-        const w = buffer && clipWindow(clip, duration, segment.from, segment.to)
+        const w = buffer && clipWindow(clip, duration, segment.from, to)
         if (!w || w.offset >= buffer.duration) continue
         const t0 = segment.at + w.delay
         const t1 = t0 + w.length

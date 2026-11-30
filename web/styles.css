@@ -628,6 +628,9 @@ details.more[open] summary {
 }
 
 .more-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   position: absolute;
   z-index: 5;
   top: calc(100% + 6px);
@@ -791,4 +794,46 @@ details.more summary {
 .sleeve-button .icon svg {
   width: 16px;
   height: 16px;
+}
+
+.camera {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+}
+
+.camera .preview {
+  flex: 1;
+  min-height: 0;
+}
+
+.rec-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.6);
+  color: #ff6a55;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.rec-badge.counting {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px 22px;
+  font-size: 3rem;
+  color: #fff;
+}
+
+.tile {
+  cursor: grab;
+}
+
+.tile.drop-target {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
 }
