@@ -1,6 +1,6 @@
 # Manual tests on the laptop
 
-Fake devices in the browser tests can't check timing, so these checks are done by hand on the Mac, with wired headphones in the headphone jack. Run them before each release, in Chrome and Firefox, and add a line to the results table at the end.
+Fake devices in the browser tests can't check timing, so these checks are done by hand on the Mac, with wired headphones in the headphone jack. Run them before each release in Chrome (the only browser that records, see D15), and add a line to the results table at the end.
 
 ## 1. Calibration is repeatable
 
@@ -26,3 +26,5 @@ Fake devices in the browser tests can't check timing, so these checks are done b
 
 | Date | Browser | Test | Result | Notes |
 | ---- | ------- | ---- | ------ | ----- |
+| 2026-11-30 | Chrome | 1. Calibration | Pass | 72.4–72.6 ms over 5 runs, spread ≤ 0.05 ms |
+| 2026-11-30 | Firefox | 1. Calibration | Fail | Drifts 0.1–0.3 ms/s while open, 76.5–91.4 ms between sessions; recording disabled in Firefox (D15) |

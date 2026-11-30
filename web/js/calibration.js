@@ -40,3 +40,8 @@ export function browserFamily(userAgent) {
   if (/Chrome\//.test(userAgent)) return 'chrome'
   return 'other'
 }
+
+// Firefox's delay drifts by several milliseconds while the microphone is open (see docs/decisions.md, D15),
+// so takes would not line up. Recording and calibration are only offered in Chrome.
+export const RECORDING_BROWSER = 'chrome'
+export const ONLY_IN_CHROME = 'Recording is only accurate in Chrome. Open this page in Chrome to record.'

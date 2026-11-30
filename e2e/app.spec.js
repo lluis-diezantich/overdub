@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 
-test('record a take and see it converted', async ({ page }) => {
+test('record a take and see it converted', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'recording is only offered in Chrome')
   page.on('pageerror', (e) => console.log('page error:', e.message))
   await page.goto('/')
   await page.getByRole('button', { name: 'New project' }).click()
@@ -32,4 +33,14 @@ test('projects can be renamed and deleted', async ({ page }) => {
   page.once('dialog', (d) => d.accept())
   await page.locator('li', { hasText: 'Bass line' }).getByRole('button', { name: 'Delete' }).click()
   await expect(page.getByRole('link', { name: 'Bass line' })).toHaveCount(0)
+})
+
+test('Firefox explains that recording needs Chrome', async ({ page, browserName }) => {
+  test.skip(browserName !== 'firefox')
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New project' }).click()
+  await expect(page.getByText('Recording is only accurate in Chrome')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Record' })).toBeDisabled()
+  await page.goto('/#/calibrate')
+  await expect(page.getByRole('button', { name: 'Start' })).toBeDisabled()
 })

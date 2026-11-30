@@ -3,7 +3,7 @@ import { h, toast } from '../dom.js'
 import { checkInput, checkOutput, openStream, outputLabel } from '../devices.js'
 import { Engine } from '../engine.js'
 import { formatTime } from '../music.js'
-import { browserFamily } from '../calibration.js'
+import { browserFamily, ONLY_IN_CHROME, RECORDING_BROWSER } from '../calibration.js'
 import { newTrack, ProjectState } from '../project-state.js'
 import { TakeRecorder } from '../recorder.js'
 
@@ -290,7 +290,11 @@ export async function projectView(root, projectId) {
   document.addEventListener('keydown', onKey)
   for (const track of state.data.tracks)
     for (const take of track.takes) if (['uploading', 'processing'].includes(take.info?.status)) watch(take.id)
-  openDevices()
+  if (browserFamily(navigator.userAgent) === RECORDING_BROWSER) openDevices()
+  else {
+    recordButton.title = ONLY_IN_CHROME
+    deviceList.replaceChildren(h('li.unknown', ONLY_IN_CHROME))
+  }
 
   return () => {
     document.removeEventListener('keydown', onKey)

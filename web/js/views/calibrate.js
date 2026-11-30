@@ -1,6 +1,13 @@
 import { api } from '../api.js'
 import { h, formatDate, toast } from '../dom.js'
-import { browserFamily, browserName, calibrationTimes, judge } from '../calibration.js'
+import {
+  browserFamily,
+  browserName,
+  calibrationTimes,
+  judge,
+  ONLY_IN_CHROME,
+  RECORDING_BROWSER,
+} from '../calibration.js'
 import { checkInput, checkOutput, openStream, outputLabel } from '../devices.js'
 import { Engine } from '../engine.js'
 import { encodeWav } from '../wav.js'
@@ -19,7 +26,7 @@ export async function calibrateView(root) {
   const result = h('div.result')
   const devices = h('ul.devices')
   const history = h('ol.history')
-  const startButton = h('button.big.primary', { onclick: () => run() }, 'Start')
+  const startButton = h('button.big.primary', { onclick: () => run(), disabled: family !== RECORDING_BROWSER }, 'Start')
 
   const current = saved
     ? `Saved delay for ${name}: ${(saved.seconds * 1000).toFixed(1)} ms (measured ${formatDate(saved.measured)}).`
@@ -94,7 +101,7 @@ export async function calibrateView(root) {
       'section.calibrate',
       h('header.bar', h('a.link', { href: '#/' }, '← Projects'), h('h1', 'Calibrate delay')),
       h('p', current),
-      h('p.meta', 'Chrome and Firefox have different delays, so calibrate in each browser you record with.'),
+      family !== RECORDING_BROWSER && h('p.status', ONLY_IN_CHROME),
       h(
         'ol.steps',
         h('li', 'Plug wired headphones into the laptop and set the volume fairly loud.'),

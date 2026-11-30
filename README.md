@@ -2,7 +2,7 @@
 
 A local app for recording music in layers with video: record a part, record the next one while hearing the first in headphones, and (soon) export a split-screen video of all the takes.
 
-Runs on a Mac laptop in Chrome or Firefox, using the built-in camera, built-in microphone and wired headphones. Everything stays on your computer.
+Runs on a Mac laptop, using the built-in camera, built-in microphone and wired headphones. Everything stays on your computer.
 
 **Status:** early. Projects, recording a take with video, conversion and delay calibration work. Playback, the timeline, export and import are still to come.
 
@@ -16,9 +16,11 @@ Projects are saved in `data/` next to the code. Use `--data <folder>` to keep th
 
 ## Using it
 
-1. **Calibrate first.** Open **Calibrate delay**, plug in wired headphones, hold one next to the microphone and press **Start**. This measures how late the laptop records what it plays, and every new take is shifted by that amount.
+1. **Calibrate first** (in Chrome). Open **Calibrate delay**, plug in wired headphones, hold one next to the microphone and press **Start**. This measures how late the laptop records what it plays, and every new take is shifted by that amount.
 2. Create a project, set the tempo and the click.
 3. Press **Record** (or **R**). With count-in on, you get one bar of clicks first. Press **Stop** (or **Space**) when done.
+
+**Record in Chrome.** Firefox can open, play, edit and export projects, but its recording delay drifts by several milliseconds, so recording is turned off there.
 
 Bluetooth headphones, USB audio devices and external cameras aren't supported: they add delay or run on their own clock.
 
