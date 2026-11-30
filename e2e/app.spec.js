@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { backingTrack, projectWithTakes } from './fixtures.mjs'
+import { backingTrack, projectWithTakes, record } from './fixtures.mjs'
 import { drag, openTimeline, saving, server, shiftClick } from './helpers.mjs'
 
 test('record a take and see it converted', async ({ page }) => {
@@ -335,4 +335,28 @@ test('the page only draws while something is moving', async ({ page, request }) 
   const stopped = await frames()
   await page.waitForTimeout(1000)
   expect((await frames()) - stopped).toBeLessThan(5)
+})
+
+test('a tile only keeps the videos it shows or is about to show', async ({ page, request }) => {
+  // One track made of three recordings: 0–6 s, then 8–14 s and 16–22 s added later.
+  const projectId = await projectWithTakes(request, 1)
+  const [track] = await server(request, projectId).tracks()
+  await record(request, projectId, track.id, 8)
+  await record(request, projectId, track.id, 16)
+  const { x, ruler } = await openTimeline(page, projectId)
+  const videos = page.locator('.grid .tile video')
+  const loaded = () => page.locator('.grid .tile video[src]').count()
+  await expect(videos).toHaveCount(3)
+  expect(await loaded()).toBe(1)
+
+  // Playing from 5 s: the next recording (due at 8 s) is loaded ahead, the last one isn't.
+  await page.mouse.click(x(5), ruler)
+  await page.keyboard.press(' ')
+  await page.waitForTimeout(500)
+  expect(await loaded()).toBe(2)
+  await page.waitForTimeout(3500)
+  // Now inside the second recording, which is shown; the first one has been let go.
+  await expect(page.locator('.grid .tile')).not.toHaveClass(/idle/)
+  expect(await loaded()).toBeLessThanOrEqual(2)
+  await page.keyboard.press(' ')
 })

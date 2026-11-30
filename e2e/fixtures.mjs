@@ -24,9 +24,33 @@ function files() {
 
 const id = () => [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, '0')).join('')
 
+// Make a recording on a track the way the page does (start, send, finish) from timeline position `at`,
+// and wait until it's converted. Recording on a track that has a take adds to that take.
+export async function record(request, projectId, trackId, at) {
+  const { capture, recording } = files()
+  const res = await request.post(`/api/projects/${projectId}/takes`, {
+    data: {
+      ...{ trackId, recordStart: at, recordFrom: at, hasVideo: true, mediaStart: -0.2 },
+      ...{ sampleRate: 48000, mimeType: 'video/webm' },
+    },
+  })
+  const { takeId } = await res.json()
+  const base = `/api/projects/${projectId}/takes/${takeId}`
+  const headers = { 'Content-Type': 'application/octet-stream' }
+  await request.post(`${base}/append/capture?at=0`, { data: capture, headers })
+  await request.post(`${base}/append/recording?at=0`, { data: recording, headers })
+  await request.post(`${base}/finish`)
+  for (let i = 0; i < 100; i++) {
+    const info = await (await request.get(base)).json()
+    if (info.status === 'ready') return takeId
+    if (info.status === 'error') throw new Error(info.error)
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  throw new Error('the recording was not converted in time')
+}
+
 // Create a project with `count` tracks, each with one converted take, through the API.
 export async function projectWithTakes(request, count) {
-  const { capture, recording } = files()
   let project = await (await request.post('/api/projects', { data: { name: 'Fixture' } })).json()
   const tracks = Array.from({ length: count }, (_, i) => ({
     id: id(),
@@ -40,30 +64,7 @@ export async function projectWithTakes(request, count) {
   }))
   const body = { ...project, tracks }
   project = await (await request.put(`/api/projects/${project.id}`, { data: body })).json()
-  const takes = []
-  for (const track of tracks) {
-    const res = await request.post(`/api/projects/${project.id}/takes`, {
-      data: {
-        ...{ trackId: track.id, recordStart: 0, recordFrom: 0, hasVideo: true, mediaStart: -0.2 },
-        ...{ browser: 'chrome', sampleRate: 48000, mimeType: 'video/webm' },
-      },
-    })
-    const { takeId } = await res.json()
-    const base = `/api/projects/${project.id}/takes/${takeId}`
-    const headers = { 'Content-Type': 'application/octet-stream' }
-    await request.post(`${base}/append/capture?at=0`, { data: capture, headers })
-    await request.post(`${base}/append/recording?at=0`, { data: recording, headers })
-    await request.post(`${base}/finish`)
-    takes.push(base)
-  }
-  for (const base of takes) {
-    for (let i = 0; i < 100; i++) {
-      const info = await (await request.get(base)).json()
-      if (info.status === 'ready') break
-      if (info.status === 'error') throw new Error(info.error)
-      await new Promise((r) => setTimeout(r, 200))
-    }
-  }
+  for (const track of tracks) await record(request, project.id, track.id, 0)
   return project.id
 }
 

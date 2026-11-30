@@ -2,7 +2,9 @@ import { h } from './dom.js'
 import { gridLayout, gridTracks, pieces, takeTimeAt, videoCorrection } from './playback.js'
 
 // The video of every audible track, in a grid that matches the export, kept in step with the audio clock.
-// A tile has one video per recording its pieces come from, and shows the one playing now.
+// A tile has one video per recording its pieces come from, and shows the one playing now. Only the one
+// shown and the next one due are loaded, so a track recorded on many times doesn't hold many videos open.
+const PRELOAD = 3
 export class VideoGrid {
   constructor(videoUrl) {
     this.videoUrl = videoUrl
@@ -33,9 +35,9 @@ export class VideoGrid {
       }
       for (const id of sources) {
         if (tile.videos.has(id)) continue
-        const video = h('video', { src: this.videoUrl(id), muted: true, playsInline: true, preload: 'auto' })
+        const video = h('video', { muted: true, playsInline: true, preload: 'auto' })
         tile.el.prepend(video)
-        tile.videos.set(id, { video, lead: 0.05, seeked: false })
+        tile.videos.set(id, { video, url: this.videoUrl(id), loaded: false, lead: 0.05, seeked: false })
       }
       tile.label.textContent = track.name
       keep.set(track.id, tile)
@@ -55,6 +57,22 @@ export class VideoGrid {
       tile.shown ??= tile.pieces[0]?.source.id
       tile.el.classList.toggle('idle', t == null)
       tile.el.dataset.expected = t ?? ''
+      const next = playing
+        ? tile.pieces.find((p) => p.clip.start > position && p.clip.start - position < PRELOAD)
+        : null
+      const needed = new Set([tile.shown, current?.source.id, next?.source.id])
+      for (const [id, v] of tile.videos) {
+        if (needed.has(id) && !v.loaded) {
+          v.video.src = v.url
+          v.loaded = true
+          // Seek ahead to where the next piece starts, so it's ready when it's due.
+          if (next?.source.id === id && id !== current?.source.id) v.video.currentTime = next.clip.offset
+        } else if (!needed.has(id) && v.loaded) {
+          unload(v.video)
+          v.loaded = false
+          v.seeked = false
+        }
+      }
       for (const [id, v] of tile.videos) {
         const visible = id === tile.shown
         v.video.hidden = !visible
