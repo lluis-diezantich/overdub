@@ -69,3 +69,11 @@ Audio is the master: every take is decoded to an `AudioBuffer` and started on th
 ## D17 — Whole takes are decoded into memory for playback (2026-11-30, accepted)
 
 Decoding every take up front makes starting, stopping and seeking instant and sample-accurate, at about 11 MB per minute of mono take (twice that for stereo imports). Eight 5-minute takes need about 460 MB, which a Mac laptop handles. Streaming from disk would only be worth it for much longer projects.
+
+## D18 — The timeline is one canvas drawn every frame (2026-11-30, accepted)
+
+The ruler, waveforms, clips and playhead are drawn on a single canvas covering only the visible part of the timeline, redrawn on each animation frame. A 5-minute take at high zoom would be wider than browsers allow a single element or canvas to be, and drawing only what's visible keeps it cheap. Dragging is worked out by hit-testing the clip edges (6 px) and bodies; only the result is saved, on release. Track controls stay as normal HTML next to the canvas.
+
+## D19 — Undo works on whole-project snapshots (2026-11-30, accepted)
+
+Before each change the page keeps a copy of the editable project; undo saves that copy back to the server (with the current revision). This covers every kind of edit, including recording and deleting takes, without separate undo code for each. Takes removed by undo stay on disk until the project is next opened (D6). The history lasts until the page is closed, up to 200 steps.

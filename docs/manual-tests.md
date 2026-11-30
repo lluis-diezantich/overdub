@@ -28,3 +28,4 @@ Fake devices in the browser tests can't check timing, so these checks are done b
 | ---- | ------- | ---- | ------ | ----- |
 | 2026-11-30 | Chrome | 1. Calibration | Pass | 72.4–72.6 ms over 5 runs, spread ≤ 0.05 ms |
 | 2026-11-30 | Firefox | 1. Calibration | Fail | Drifts 0.1–0.3 ms/s while open, 76.5–91.4 ms between sessions; recording disabled in Firefox (D15) |
+| 2026-11-30 | Chrome | 2. Two takes in time (by ear) | Pass | Second take recorded over the first, clapping on the beat: sounded together, videos matched the sound. Not yet measured in an editor. |

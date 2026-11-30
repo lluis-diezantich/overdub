@@ -1,4 +1,5 @@
 import { api } from './api.js'
+import { History } from './history.js'
 
 const EDITABLE = ['revision', 'name', 'tempo', 'timeSignature', 'latencyAdjustMs', 'click', 'tracks']
 
@@ -37,6 +38,13 @@ export class ProjectState {
     this.data = project
     this.onChange = onChange
     this.queue = Promise.resolve()
+    this.history = new History()
+  }
+
+  // The editable project without its revision: what undo and redo go back and forth between.
+  snapshot() {
+    const { revision: _, ...rest } = editable(this.data)
+    return rest
   }
 
   set(project) {
@@ -50,20 +58,43 @@ export class ProjectState {
     return result
   }
 
-  change(mutate) {
+  change(mutate, { record = true } = {}) {
     return this.run(async () => {
+      const before = this.snapshot()
       const body = editable(this.data)
       mutate(body)
+      const { revision: _, ...after } = body
+      if (JSON.stringify(after) === JSON.stringify(before)) return
+      await this.save(body)
+      if (record) this.history.record(before)
+    })
+  }
+
+  step(direction) {
+    return this.run(async () => {
+      const current = this.snapshot()
+      const snapshot = direction === 'undo' ? this.history.undo(current) : this.history.redo(current)
+      if (!snapshot) return false
       try {
-        this.set(await api.saveProject(this.data.id, body))
+        await this.save({ ...snapshot, revision: this.data.revision })
       } catch (e) {
-        if (e.status === 409) {
-          this.set(e.data.project)
-          throw new Error('The project was changed in another window, so it was reloaded.', { cause: e })
-        }
+        this.history.restore(direction, snapshot)
         throw e
       }
+      return true
     })
+  }
+
+  async save(body) {
+    try {
+      this.set(await api.saveProject(this.data.id, body))
+    } catch (e) {
+      if (e.status === 409) {
+        this.set(e.data.project)
+        throw new Error('The project was changed in another window, so it was reloaded.', { cause: e })
+      }
+      throw e
+    }
   }
 
   takeInfo(takeId) {

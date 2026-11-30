@@ -231,37 +231,91 @@ button.record.on {
   font-variant-numeric: tabular-nums;
 }
 
-.tracks {
+.timeline-tools {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.timeline-tools .hint {
+  margin-left: 8px;
+  font-size: 0.85rem;
+}
+
+.timeline {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr);
+  background: var(--panel);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.heads {
+  border-right: 1px solid var(--line);
+}
+
+.ruler-space {
+  height: 28px;
+  border-bottom: 1px solid var(--line);
 }
 
 .track {
   display: flex;
   flex-wrap: wrap;
+  align-content: center;
   align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 12px;
-  background: var(--panel);
-  border: 2px solid transparent;
-  border-radius: var(--radius);
+  gap: 6px;
+  height: 76px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid transparent;
   cursor: pointer;
 }
 
 .track.selected {
-  border-color: var(--accent);
+  border-left-color: var(--accent);
+  background: rgb(108 195 168 / 0.07);
+}
+
+.track-name {
+  width: 130px;
+  padding: 3px 8px;
+}
+
+.track .volume {
+  width: 90px;
+}
+
+.track select {
+  padding: 3px 6px;
+}
+
+button.small {
+  padding: 3px 8px;
+  font-size: 0.8rem;
 }
 
 .take-status {
   color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.lanes {
+  position: relative;
+  min-width: 0;
+}
+
+.lanes canvas {
+  display: block;
+  width: 100%;
+  touch-action: none;
 }
 
 button.toggle {
-  width: 40px;
-  padding: 6px 0;
+  width: 32px;
+  padding: 3px 0;
   font-weight: 600;
 }
 
@@ -288,6 +342,8 @@ button.toggle.solo.on {
   display: grid;
   gap: 4px;
   aspect-ratio: 16 / 9;
+  max-height: 42vh;
+  justify-self: center;
   background: #000;
   border-radius: var(--radius);
   overflow: hidden;

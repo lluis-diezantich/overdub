@@ -218,3 +218,102 @@ test('small video drift is corrected by speed, large drift by seeking', () => {
   assert.deepEqual(videoCorrection(-0.04), { seek: false, rate: 1.05 })
   assert.equal(videoCorrection(0.2).seek, true)
 })
+
+import { dragClip, hitClip, peakBetween, rulerTicks, timeToX, xToTime, zoomAt } from './timeline.js'
+import { History } from './history.js'
+
+const view = { left: 10, pxPerSec: 50 }
+const p100 = { tempo: 100, timeSignature: [4, 4], click: {} }
+
+test('timeline positions convert between seconds and pixels', () => {
+  assert.equal(timeToX(12, view), 100)
+  assert.equal(xToTime(100, view), 12)
+})
+
+test('zooming keeps the time under the pointer in place and stays in range', () => {
+  const zoomed = zoomAt(view, 2, 100)
+  assert.equal(zoomed.pxPerSec, 100)
+  assert.equal(xToTime(100, zoomed), 12)
+  assert.equal(zoomAt(view, 1000, 0).pxPerSec, 800)
+  assert.equal(zoomAt({ left: 0, pxPerSec: 50 }, 0.5, 100).left, 0)
+})
+
+test('the ruler numbers bars and adds beats when zoomed in', () => {
+  const close = rulerTicks({ left: 0, pxPerSec: 50 }, 300, p100)
+  assert.deepEqual(
+    close.slice(0, 5).map((t) => [t.kind, t.label]),
+    [
+      ['bar', '1'],
+      ['beat', null],
+      ['beat', null],
+      ['beat', null],
+      ['bar', '2'],
+    ],
+  )
+  const far = rulerTicks({ left: 0, pxPerSec: 5 }, 300, p100)
+  assert.ok(far.every((t) => t.kind === 'bar'))
+  // 2.4 s bars at 5 px/s are 12 px apart, so only every 4th bar is drawn.
+  assert.deepEqual(
+    far.slice(0, 3).map((t) => t.label),
+    ['1', '5', '9'],
+  )
+})
+
+const clip10 = { start: 2.4, offset: 1, length: null }
+
+test('moving a take snaps its start to a beat, or not with Alt', () => {
+  assert.equal(dragClip(clip10, 11, 'move', 1, { snap: true, project: p100 }).start, 3.6)
+  assert.equal(dragClip(clip10, 11, 'move', 1, { snap: false, project: p100 }).start, 3.4)
+  assert.equal(dragClip(clip10, 11, 'move', -10, { snap: false, project: p100 }).start, 0)
+})
+
+test('trimming the start keeps the end and cannot go before the take began', () => {
+  const trimmed = dragClip(clip10, 11, 'trimStart', 1.2, { snap: true, project: p100 })
+  assert.deepEqual(trimmed, { start: 3.6, offset: 2.2, length: 8.8 })
+  const widest = dragClip(clip10, 11, 'trimStart', -5, { snap: false, project: p100 })
+  assert.deepEqual(widest, { start: 1.4, offset: 0, length: 11 })
+})
+
+test('trimming the end stays within the take', () => {
+  assert.equal(dragClip(clip10, 11, 'trimEnd', -2, { snap: false, project: p100 }).length, 8)
+  assert.equal(dragClip(clip10, 11, 'trimEnd', 5, { snap: false, project: p100 }).length, 10)
+  assert.ok(dragClip(clip10, 11, 'trimEnd', -50, { snap: false, project: p100 }).length > 0)
+})
+
+test('clicks near an edge trim, inside the take move', () => {
+  const v = { left: 0, pxPerSec: 10 }
+  const c = { start: 1, offset: 0, length: 5 }
+  assert.equal(hitClip(c, null, 12, v), 'trimStart')
+  assert.equal(hitClip(c, null, 58, v), 'trimEnd')
+  assert.equal(hitClip(c, null, 30, v), 'move')
+  assert.equal(hitClip(c, null, 80, v), null)
+})
+
+test('waveform peaks take the loudest value in each pixel', () => {
+  const peaks = [0.1, 0.5, 0.2, 0.9]
+  assert.equal(peakBetween(peaks, 100, 0, 0.02), 0.5)
+  assert.equal(peakBetween(peaks, 100, 0.025, 0.026), 0.2)
+  assert.equal(peakBetween(peaks, 100, 1, 2), 0)
+})
+
+test('undo and redo step through snapshots, and a new change clears redo', () => {
+  const history = new History()
+  history.record('a')
+  history.record('b')
+  assert.equal(history.undo('c'), 'b')
+  assert.equal(history.undo('b'), 'a')
+  assert.equal(history.undo('a'), null)
+  assert.equal(history.redo('a'), 'b')
+  history.record('b2')
+  assert.equal(history.canRedo, false)
+  assert.equal(history.undo('x'), 'b2')
+})
+
+test('a failed undo puts the step back', () => {
+  const history = new History()
+  history.record('a')
+  const snapshot = history.undo('b')
+  history.restore('undo', snapshot)
+  assert.equal(history.canRedo, false)
+  assert.equal(history.undo('b'), 'a')
+})

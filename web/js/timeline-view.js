@@ -1,0 +1,229 @@
+import { h } from './dom.js'
+import { clipEnd } from './playback.js'
+import { dragClip, hitClip, peakBetween, rulerTicks, scrollBy, timeToX, xToTime, zoomAt } from './timeline.js'
+
+export const RULER = 28
+export const ROW = 76
+const PAD = 6
+const COLORS = ['#6cc3a8', '#e3b04b', '#8fa8e8', '#e88aa8', '#b3d36b', '#d99a6c', '#a98fe0', '#6cc9d9']
+// Takes still converting have no length yet; show them this long.
+const PENDING_LENGTH = 2
+
+// Ruler, waveforms, playhead and clip dragging, drawn on one canvas that covers only the visible part.
+export class TimelineView {
+  constructor({ project, position, recording, selected, onSeek, onSelect, onClip, peaksUrl }) {
+    Object.assign(this, { project, position, recording, selected, onSeek, onSelect, onClip, peaksUrl })
+    this.view = { left: 0, pxPerSec: 40 }
+    this.peaks = new Map()
+    this.drag = null
+    this.canvas = h('canvas')
+    this.el = h('div.lanes', this.canvas)
+    this.canvas.addEventListener('pointerdown', (e) => this.down(e))
+    this.canvas.addEventListener('pointermove', (e) => this.move(e))
+    this.canvas.addEventListener('pointerup', (e) => this.up(e))
+    this.canvas.addEventListener('pointercancel', () => (this.drag = null))
+    this.canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false })
+    new ResizeObserver(() => this.resize()).observe(this.el)
+  }
+
+  resize() {
+    const dpr = window.devicePixelRatio || 1
+    const tracks = this.project().tracks.length
+    this.width = this.el.clientWidth
+    this.height = RULER + Math.max(1, tracks) * ROW
+    this.canvas.width = this.width * dpr
+    this.canvas.height = this.height * dpr
+    this.canvas.style.height = `${this.height}px`
+    this.ctx = this.canvas.getContext('2d')
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  }
+
+  loadPeaks(project) {
+    for (const track of project.tracks) {
+      for (const take of track.takes) {
+        if (take.info?.status !== 'ready' || this.peaks.has(take.id)) continue
+        this.peaks.set(take.id, null)
+        fetch(this.peaksUrl(take.id))
+          .then((res) => res.json())
+          .then((data) => this.peaks.set(take.id, data))
+          .catch(() => this.peaks.delete(take.id))
+      }
+    }
+  }
+
+  zoom(factor, anchorX = timeToX(this.position(), this.view)) {
+    const x = Math.min(this.width, Math.max(0, anchorX))
+    this.view = zoomAt(this.view, factor, x)
+  }
+
+  // Keep the playhead in sight while playing.
+  follow(position) {
+    const x = timeToX(position, this.view)
+    if (x > this.width * 0.9 || x < 0)
+      this.view = { ...this.view, left: Math.max(0, position - (this.width * 0.1) / this.view.pxPerSec) }
+  }
+
+  geometry(track) {
+    const take = track.takes.find((k) => k.id === track.activeTakeId)
+    if (!take) return null
+    const duration = take.info?.duration ?? (take.info?.status === 'error' ? 0 : null)
+    const shown = duration ?? take.clips[0].offset + PENDING_LENGTH
+    return { take, duration, shown }
+  }
+
+  lanePoint(e) {
+    const rect = this.canvas.getBoundingClientRect()
+    const x = e.clientX - rect.left
+    const y = e.clientY - rect.top
+    return { x, y, lane: y < RULER ? -1 : Math.floor((y - RULER) / ROW) }
+  }
+
+  hit(e) {
+    const { x, lane } = this.lanePoint(e)
+    const track = this.project().tracks[lane]
+    const g = track && this.geometry(track)
+    if (!g) return { track }
+    for (let i = 0; i < g.take.clips.length; i++) {
+      const mode = hitClip(g.take.clips[i], g.shown, x, this.view)
+      if (mode) return { track, g, index: i, mode }
+    }
+    return { track }
+  }
+
+  down(e) {
+    const { x, lane } = this.lanePoint(e)
+    if (lane < 0) {
+      this.drag = { mode: 'seek' }
+      this.canvas.setPointerCapture(e.pointerId)
+      this.onSeek(Math.max(0, xToTime(x, this.view)))
+      return
+    }
+    const { track, g, index, mode } = this.hit(e)
+    if (!track) return
+    this.onSelect(track.id)
+    if (!mode) return
+    this.canvas.setPointerCapture(e.pointerId)
+    const original = g.take.clips[index]
+    this.drag = { mode, trackId: track.id, takeId: g.take.id, index, startX: x, original, draft: original, g }
+  }
+
+  move(e) {
+    const { x } = this.lanePoint(e)
+    const drag = this.drag
+    if (!drag) {
+      const { mode } = this.hit(e)
+      this.canvas.style.cursor = mode === 'move' ? 'grab' : mode ? 'ew-resize' : 'default'
+      return
+    }
+    if (drag.mode === 'seek') return this.onSeek(Math.max(0, xToTime(x, this.view)))
+    const delta = (x - drag.startX) / this.view.pxPerSec
+    const options = { snap: !e.altKey, project: this.project() }
+    drag.draft = dragClip(drag.original, drag.g.duration, drag.mode, delta, options)
+  }
+
+  up(e) {
+    const drag = this.drag
+    this.drag = null
+    if (!drag || drag.mode === 'seek') return
+    this.canvas.releasePointerCapture(e.pointerId)
+    if (JSON.stringify(drag.draft) !== JSON.stringify(drag.original)) {
+      this.onClip(drag.trackId, drag.takeId, drag.index, drag.draft)
+    }
+  }
+
+  wheel(e) {
+    const { x } = this.lanePoint(e)
+    if (e.ctrlKey || e.metaKey) {
+      // Trackpad pinch arrives as a wheel event with ctrlKey set.
+      e.preventDefault()
+      this.zoom(Math.exp(-e.deltaY * 0.01), x)
+    } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
+      e.preventDefault()
+      this.view = scrollBy(this.view, e.deltaX || e.deltaY)
+    }
+  }
+
+  draw() {
+    if (!this.ctx) this.resize()
+    const project = this.project()
+    if (this.height !== RULER + Math.max(1, project.tracks.length) * ROW || this.width !== this.el.clientWidth)
+      this.resize()
+    const { ctx, width, height, view } = this
+    ctx.clearRect(0, 0, width, height)
+    this.drawRuler(project)
+    project.tracks.forEach((track, i) => this.drawLane(track, i))
+    const recording = this.recording()
+    if (recording) {
+      const lane = project.tracks.findIndex((t) => t.id === recording.trackId)
+      const x0 = timeToX(recording.from, view)
+      const x1 = timeToX(Math.max(recording.from, this.position()), view)
+      ctx.fillStyle = 'rgb(232 85 63 / 0.35)'
+      ctx.fillRect(x0, RULER + lane * ROW + PAD, x1 - x0, ROW - 2 * PAD)
+    }
+    const px = timeToX(this.position(), view)
+    ctx.fillStyle = '#e9e6df'
+    ctx.fillRect(Math.max(0, Math.round(px) - 1), 0, 2, height)
+  }
+
+  drawRuler(project) {
+    const { ctx, width, height, view } = this
+    ctx.fillStyle = '#1d2026'
+    ctx.fillRect(0, 0, width, RULER)
+    ctx.font = '11px system-ui, sans-serif'
+    for (const tick of rulerTicks(view, width, project)) {
+      const x = Math.round(timeToX(tick.time, view)) + 0.5
+      ctx.fillStyle = tick.kind === 'bar' ? '#3a404b' : '#262a31'
+      ctx.fillRect(x, RULER, 1, height - RULER)
+      ctx.fillStyle = tick.kind === 'bar' ? '#9a9890' : '#5a5d63'
+      ctx.fillRect(x, tick.kind === 'bar' ? 10 : 20, 1, RULER - (tick.kind === 'bar' ? 10 : 20))
+      if (tick.label) ctx.fillText(tick.label, x + 4, 12)
+    }
+  }
+
+  drawLane(track, i) {
+    const { ctx, width, view } = this
+    const y = RULER + i * ROW
+    ctx.fillStyle = track.id === this.selected() ? 'rgb(108 195 168 / 0.07)' : 'transparent'
+    ctx.fillRect(0, y, width, ROW)
+    ctx.fillStyle = '#2c313a'
+    ctx.fillRect(0, y + ROW - 1, width, 1)
+    const g = this.geometry(track)
+    if (!g) return
+    const color = COLORS[track.gridSlot % COLORS.length]
+    const dim = track.muted || (this.project().tracks.some((t) => t.solo) && !track.solo)
+    g.take.clips.forEach((original, index) => {
+      const drag = this.drag
+      const clip = drag && drag.takeId === g.take.id && drag.index === index ? drag.draft : original
+      const x0 = timeToX(clip.start, view)
+      const x1 = timeToX(clipEnd(clip, g.shown), view)
+      if (x1 < 0 || x0 > width) return
+      const top = y + PAD
+      const hgt = ROW - 2 * PAD
+      ctx.globalAlpha = dim ? 0.35 : 1
+      ctx.fillStyle = 'rgb(255 255 255 / 0.06)'
+      ctx.fillRect(x0, top, x1 - x0, hgt)
+      ctx.strokeStyle = color
+      ctx.strokeRect(x0 + 0.5, top + 0.5, x1 - x0 - 1, hgt - 1)
+      const peaks = this.peaks.get(g.take.id)
+      if (peaks) {
+        ctx.fillStyle = color
+        const mid = top + hgt / 2
+        const step = 1 / view.pxPerSec
+        for (let x = Math.max(0, Math.floor(x0)); x < Math.min(width, x1); x++) {
+          const t = clip.offset + (xToTime(x, view) - clip.start)
+          const p = peakBetween(peaks.peaks, peaks.rate, t, t + step)
+          // Square root so quiet takes still show their shape.
+          const half = Math.max(0.5, Math.sqrt(p) * (hgt / 2 - 2))
+          ctx.fillRect(x, mid - half, 1, half * 2)
+        }
+      } else {
+        ctx.fillStyle = '#9a9890'
+        ctx.font = '12px system-ui, sans-serif'
+        const status = g.take.info?.status
+        const text = status === 'error' ? 'Problem' : status === 'ready' ? '' : 'Converting…'
+        ctx.fillText(text, Math.max(x0, 0) + 8, top + hgt / 2 + 4)
+      }
+      ctx.globalAlpha = 1
+    })
+  }
+}

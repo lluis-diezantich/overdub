@@ -6,6 +6,7 @@ import { formatTime, position as barBeat } from '../music.js'
 import { activeTake, projectLength } from '../playback.js'
 import { Player } from '../player.js'
 import { VideoGrid } from '../video-grid.js'
+import { TimelineView } from '../timeline-view.js'
 import { browserFamily, ONLY_IN_CHROME, RECORDING_BROWSER } from '../calibration.js'
 import { newTrack, ProjectState } from '../project-state.js'
 import { TakeRecorder } from '../recorder.js'
@@ -34,7 +35,23 @@ export async function projectView(root, projectId) {
   const where = h('span.where')
   const playButton = h('button.big', { onclick: () => togglePlay() }, 'Play')
   const startButton = h('button', { onclick: () => toStart(), title: 'Back to the start (Enter)' }, '⏮ Start')
-  const tracksEl = h('div.tracks')
+  const tracksEl = h('div.heads')
+  const undoButton = h('button', { onclick: () => step('undo'), title: 'Undo (⌘Z)' }, 'Undo')
+  const redoButton = h('button', { onclick: () => step('redo'), title: 'Redo (⇧⌘Z)' }, 'Redo')
+  const timeline = new TimelineView({
+    project: () => state.data,
+    position: () => player.heardPosition(),
+    recording: () => recording && { trackId: recording.trackId, from: recording.from },
+    selected: () => selectedTrack,
+    peaksUrl: (takeId) => api.takeUrl(projectId, takeId, 'peaks'),
+    onSeek: (t) => seek(t),
+    onSelect: (trackId) => {
+      selectedTrack = trackId
+      renderTracks()
+    },
+    onClip: (trackId, takeId, index, clip) =>
+      edit((d) => (d.tracks.find((t) => t.id === trackId).takes.find((k) => k.id === takeId).clips[index] = clip)),
+  })
   const settingsEl = h('div.settings')
   let blocked = false
 
@@ -87,12 +104,13 @@ export async function projectView(root, projectId) {
       }
       player.stop()
       const trackId = selectedTrack
+      const from = player.position
       recorder = new TakeRecorder(engine, stream)
       const { playAt } = await recorder.start(state.data, {
-        from: player.position,
+        from,
         onPlay: (at, from) => player.play(state.data, from, { at, exclude: trackId }),
       })
-      recording = { trackId, playAt }
+      recording = { trackId, playAt, from }
       grid.render(state.data, trackId)
       recordButton.textContent = 'Stop'
       recordButton.classList.add('on')
@@ -118,6 +136,7 @@ export async function projectView(root, projectId) {
     try {
       const take = await recorder.stop()
       const takeId = await state.run(async () => {
+        const before = state.snapshot()
         const res = await api.newTake(projectId, {
           trackId,
           recordStart: take.recordStart,
@@ -127,6 +146,7 @@ export async function projectView(root, projectId) {
           browser: browserFamily(navigator.userAgent),
         })
         state.set(res.project)
+        state.history.record(before)
         return res.takeId
       })
       recordButton.disabled = false
@@ -153,6 +173,37 @@ export async function projectView(root, projectId) {
     playButton.textContent = player.isPlaying ? 'Pause' : 'Play'
   }
 
+  function seek(t) {
+    if (recording) return
+    const wasPlaying = player.isPlaying
+    player.stop()
+    player.seek(t)
+    if (wasPlaying) player.play(state.data, t)
+  }
+
+  async function step(direction) {
+    if (recording) return
+    try {
+      const done = await state.step(direction)
+      if (!done) toast(direction === 'undo' ? 'Nothing to undo' : 'Nothing to redo')
+    } catch (e) {
+      toast(e.message, 'error')
+    }
+  }
+
+  function deleteTake(track) {
+    edit((d) => {
+      const t = d.tracks.find((x) => x.id === track.id)
+      t.takes = t.takes.filter((k) => k.id !== track.activeTakeId)
+      t.activeTakeId = t.takes.at(-1)?.id ?? null
+    })
+  }
+
+  function deleteTrack(track) {
+    edit((d) => (d.tracks = d.tracks.filter((t) => t.id !== track.id)))
+    if (selectedTrack === track.id) selectedTrack = null
+  }
+
   function toStart() {
     if (recording) return
     const wasPlaying = player.isPlaying
@@ -167,6 +218,10 @@ export async function projectView(root, projectId) {
     clock.textContent = formatTime(pos)
     const { bar, beat } = barBeat(pos, state.data)
     where.textContent = `Bar ${bar}, beat ${beat}`
+    if (player.isPlaying) timeline.follow(pos)
+    timeline.draw()
+    undoButton.disabled = !state.history.canUndo || Boolean(recording)
+    redoButton.disabled = !state.history.canRedo || Boolean(recording)
     if (player.isPlaying && !recording && pos > projectLength(state.data) + 0.3) {
       player.stop()
       player.seek(projectLength(state.data))
@@ -262,6 +317,7 @@ export async function projectView(root, projectId) {
     const p = state.data
     const update = (track, mutate) => edit((d) => mutate(d.tracks.find((t) => t.id === track.id)))
     tracksEl.replaceChildren(
+      h('div.ruler-space'),
       ...p.tracks.map((track) => {
         const active = track.takes.find((k) => k.id === track.activeTakeId)
         const info = active?.info
@@ -313,9 +369,10 @@ export async function projectView(root, projectId) {
               ),
             ),
           h('span.take-status', info ? statusText(info) : 'Empty'),
+          active && h('button.small', { title: 'Delete this take', onclick: () => deleteTake(track) }, 'Delete take'),
+          h('button.small.danger', { title: 'Delete track', onclick: () => deleteTrack(track) }, '×'),
         )
       }),
-      h('button', { onclick: () => addTrack() }, '+ Add track'),
     )
   }
 
@@ -341,11 +398,16 @@ export async function projectView(root, projectId) {
     if (!recording) grid.render(state.data)
     player.updateMix(state.data)
     player.load(state.data)
+    timeline.loadPeaks(state.data)
     const hasAudio = state.data.tracks.some((t) => activeTake(t))
     playButton.disabled = !hasAudio || Boolean(recording)
   }
 
   function onKey(e) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault()
+      return step(e.shiftKey ? 'redo' : 'undo')
+    }
     if (e.target.closest('input, select, textarea')) return
     if (e.key === 'r' && !recording && !e.metaKey && !e.ctrlKey) {
       e.preventDefault()
@@ -379,7 +441,16 @@ export async function projectView(root, projectId) {
           ),
         ),
       ),
-      tracksEl,
+      h(
+        'div.timeline-tools',
+        h('button', { onclick: () => addTrack() }, '+ Add track'),
+        undoButton,
+        redoButton,
+        h('button', { onclick: () => timeline.zoom(1 / 1.5), title: 'Zoom out' }, '−'),
+        h('button', { onclick: () => timeline.zoom(1.5), title: 'Zoom in' }, '+'),
+        h('span.hint', 'Drag a take to move it, its edges to trim. Snaps to beats; hold Alt for free positioning.'),
+      ),
+      h('div.timeline', tracksEl, timeline.el),
     ),
   )
   render()

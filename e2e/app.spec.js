@@ -94,3 +94,42 @@ test('recording a new track plays the earlier one alongside', async ({ page, req
   await expect(page.locator('.grid .tile')).toHaveCount(2, { timeout: 30_000 })
   await expect(page.locator('.clock')).toHaveText('0:00')
 })
+
+test('move and trim takes on the timeline, with undo and redo', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 1)
+  const clip = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks[0].takes[0]?.clips[0]
+  await page.goto(`/#/project/${projectId}`)
+  const canvas = page.locator('.lanes canvas')
+  await expect(page.locator('.track .take-status')).toHaveText(/^0:06/)
+  await canvas.scrollIntoViewIfNeeded()
+  const box = await canvas.boundingBox()
+  const lane = box.y + 28 + 38
+  const drag = async (from, to) => {
+    await page.mouse.move(box.x + from, lane)
+    await page.mouse.down()
+    await page.mouse.move(box.x + to, lane, { steps: 5 })
+    await page.mouse.up()
+  }
+
+  // 40 px per second; at 100 BPM a beat is 0.6 s. Moving by 2 s snaps to 1.8 s.
+  await drag(120, 200)
+  await expect.poll(clip).toMatchObject({ start: 1.8, offset: 0, length: null })
+
+  // The end is at 7.8 s (312 px). Pulling it back 1 s snaps the end to 6.6 s.
+  await drag(311, 271)
+  await expect.poll(clip).toMatchObject({ start: 1.8, length: 4.8 })
+
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(clip).toMatchObject({ start: 1.8, length: null })
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect.poll(clip).toMatchObject({ length: 4.8 })
+
+  await page.getByRole('button', { name: 'Delete take' }).click()
+  await expect(page.locator('.track .take-status')).toHaveText('Empty')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.track .take-status')).toHaveText(/^0:06/)
+
+  // Clicking the ruler moves the playhead.
+  await page.mouse.click(box.x + 200, box.y + 10)
+  await expect(page.locator('.clock')).toHaveText('0:05')
+})

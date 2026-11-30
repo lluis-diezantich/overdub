@@ -8,7 +8,7 @@ export default [
     languageOptions: { ecmaVersion: 2024, sourceType: 'module' },
     rules: {
       eqeqeq: ['error', 'always', { null: 'ignore' }],
-      'no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+      'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       'prefer-const': 'error',
     },
   },
