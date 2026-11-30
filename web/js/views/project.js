@@ -6,7 +6,8 @@ import { formatTime, position as barBeat } from '../music.js'
 import { activeTake, clipLength, pieces, projectLength, sourceTake } from '../playback.js'
 import { Player } from '../player.js'
 import { VideoGrid } from '../video-grid.js'
-import { TimelineView } from '../timeline-view.js'
+import { COLORS, TimelineView } from '../timeline-view.js'
+import { knob } from '../knob.js'
 import { ExportPanel } from '../export-panel.js'
 import { showMenu } from '../menu.js'
 import { clipIndexAt, joinNext, nextInTake, removeClip, restoreWhole, sortClips, splitClip } from '../edits.js'
@@ -36,6 +37,24 @@ export async function projectView(root, projectId) {
   const grid = new VideoGrid((takeId) => api.takeUrl(projectId, takeId, 'video'))
   const volumeOverrides = {}
   let loop = null
+  let settingsOpen = false
+  // The project name, edited where it's shown.
+  const title = h('input.title', {
+    value: state.data.name,
+    'aria-label': 'Project name',
+    spellcheck: false,
+    onkeydown: (e) => {
+      if (e.key === 'Enter') e.target.blur()
+      if (e.key === 'Escape') {
+        e.target.value = state.data.name
+        e.target.blur()
+      }
+    },
+    onchange: (e) => {
+      if (e.target.value.trim()) edit((d) => (d.name = e.target.value))
+      else e.target.value = state.data.name
+    },
+  })
 
   const preview = h('video.preview', { muted: true, autoplay: true, playsInline: true })
   const meter = h('div.meter-fill')
@@ -44,7 +63,6 @@ export async function projectView(root, projectId) {
   const clock = h('span.clock', '0:00')
   const where = h('span.where')
   const playButton = h('button', { onclick: () => togglePlay() }, 'Play')
-  const startButton = h('button', { onclick: () => toStart(), title: 'Back to the start (Enter)' }, '⏮ Start')
   const tracksEl = h('div.heads')
   const exportPanel = new ExportPanel(projectId, () => state.data)
   exportPanel.el.hidden = true
@@ -466,7 +484,6 @@ export async function projectView(root, projectId) {
     const p = state.data
     const field = (label, input) => h('label', h('span', label), input)
     settingsEl.replaceChildren(
-      field('Name', h('input', { value: p.name, onchange: (e) => edit((d) => (d.name = e.target.value)) })),
       field(
         'Tempo',
         h('input', {
@@ -512,18 +529,27 @@ export async function projectView(root, projectId) {
           onchange: (e) => edit((d) => (d.click.countIn = e.target.checked)),
         }),
       ),
-      field(
-        'Delay fine-tune (ms)',
-        h('input', {
-          type: 'number',
-          min: -200,
-          max: 200,
-          step: 1,
-          value: p.latencyAdjustMs,
-          onchange: (e) => edit((d) => (d.latencyAdjustMs = Number(e.target.value))),
-        }),
+      h(
+        'details.more',
+        { open: settingsOpen, ontoggle: (e) => (settingsOpen = e.target.open) },
+        h('summary', 'Settings'),
+        h(
+          'div.more-panel',
+          field(
+            'Delay fine-tune (ms)',
+            h('input', {
+              type: 'number',
+              min: -200,
+              max: 200,
+              step: 1,
+              value: p.latencyAdjustMs,
+              onchange: (e) => edit((d) => (d.latencyAdjustMs = Number(e.target.value))),
+            }),
+          ),
+        ),
       ),
     )
+    if (document.activeElement !== title) title.value = p.name
   }
 
   function renderTracks() {
@@ -540,14 +566,15 @@ export async function projectView(root, projectId) {
     tracksEl.replaceChildren(
       h('div.ruler-space'),
       ...p.tracks.map((track) => {
-        const active = track.takes.find((k) => k.id === track.activeTakeId)
+        const status = trackStatus(track)
         return h(
           `div.track${selectedTracks.has(track.id) ? '.selected' : ''}`,
           {
-            dataset: { track: track.id },
+            dataset: { track: track.id, state: status.state },
+            title: status.text,
             onclick: (e) => {
               // Using a control keeps the selection, so it can apply to all of it.
-              if (e.target.closest('button, input, select')) return select(track.id)
+              if (e.target.closest('button, input, select, [role=slider]')) return select(track.id)
               select(track.id, e.shiftKey ? 'toggle' : 'only')
             },
           },
@@ -557,42 +584,45 @@ export async function projectView(root, projectId) {
             onchange: (e) => update(track, (t) => (t.name = e.target.value)),
           }),
           h(
-            `button.toggle${track.muted ? '.on' : ''}`,
-            {
-              title: 'Mute',
-              'aria-pressed': String(track.muted),
-              onclick: () => {
-                const muted = !track.muted
-                updateAll(track, (t) => (t.muted = muted))
+            'div.ms',
+            h(
+              `button.toggle${track.muted ? '.on' : ''}`,
+              {
+                title: 'Mute',
+                'aria-pressed': String(track.muted),
+                onclick: () => {
+                  const muted = !track.muted
+                  updateAll(track, (t) => (t.muted = muted))
+                },
               },
-            },
-            'M',
-          ),
-          h(
-            `button.toggle.solo${track.solo ? '.on' : ''}`,
-            {
-              title: 'Solo',
-              'aria-pressed': String(track.solo),
-              onclick: () => {
-                const solo = !track.solo
-                updateAll(track, (t) => (t.solo = solo))
+              'M',
+            ),
+            h(
+              `button.toggle.solo${track.solo ? '.on' : ''}`,
+              {
+                title: 'Solo',
+                'aria-pressed': String(track.solo),
+                onclick: () => {
+                  const solo = !track.solo
+                  updateAll(track, (t) => (t.solo = solo))
+                },
               },
-            },
-            'S',
+              'S',
+            ),
           ),
-          h('input.volume', {
-            type: 'range',
-            min: 0,
-            max: 1.5,
-            step: 0.01,
-            value: track.volume,
-            'aria-label': 'Volume',
-            oninput: (e) => {
-              for (const id of targets(track)) volumeOverrides[id] = Number(e.target.value)
-              player.updateMix(state.data, volumeOverrides)
-            },
-            onchange: (e) => updateAll(track, (t) => (t.volume = Number(e.target.value))),
-          }),
+          knob(
+            h('div', {
+              oninput: (e) => {
+                for (const id of targets(track)) volumeOverrides[id] = e.target.value
+                player.updateMix(state.data, volumeOverrides)
+              },
+              onchange: (e) => {
+                const volume = e.target.value
+                updateAll(track, (t) => (t.volume = volume))
+              },
+            }),
+            { value: track.volume, max: 1.5, step: 0.02, color: COLORS[track.gridSlot % COLORS.length] },
+          ),
           versions(track).length > 1 &&
             h(
               'select',
@@ -601,26 +631,24 @@ export async function projectView(root, projectId) {
                 h('option', { value: k.id, selected: k.id === track.activeTakeId }, `Take ${i + 1}`),
               ),
             ),
-          h('span.take-status', statusText(track)),
-          active && h('button.small', { title: 'Delete this take', onclick: () => deleteTake(track) }, 'Delete take'),
-          h('button.small.danger', { title: 'Delete track', onclick: () => deleteTrack(track) }, '×'),
+          h('button.small.danger.delete-track', { title: 'Delete track', onclick: () => deleteTrack(track) }, '×'),
         )
       }),
     )
   }
 
-  // One line for the whole take, whose pieces can come from several recordings.
-  function statusText(track) {
+  // The state of the whole take, whose pieces can come from several recordings: shown as the track's
+  // tooltip (the timeline shows converting and problems on the pieces themselves).
+  function trackStatus(track) {
     const take = activeTake(track)
-    if (!take) return 'Empty'
+    if (!take) return { state: 'empty', text: 'Empty' }
     const sources = [...new Set(take.clips.map((c) => sourceTake(track, take, c)))].filter(Boolean)
     const broken = sources.find((k) => k.info?.status === 'error')
-    if (broken) return `Problem: ${broken.info.error}`
-    if (sources.some((k) => k.info?.status === 'uploading')) return 'Uploading…'
-    if (sources.some((k) => k.info?.status !== 'ready')) return 'Converting…'
+    if (broken) return { state: 'error', text: `Problem: ${broken.info.error}` }
+    if (sources.some((k) => k.info?.status !== 'ready')) return { state: 'converting', text: 'Converting…' }
     const length = pieces(track).reduce((sum, p) => sum + clipLength(p.clip, p.duration), 0)
     const estimated = sources.some((k) => k.info.videoSync === 'estimated')
-    return `${formatTime(length)}${estimated ? ' (video sync estimated)' : ''}`
+    return { state: 'ready', text: `${formatTime(length)} recorded${estimated ? ', video sync estimated' : ''}` }
   }
 
   // Takes are placed in seconds, so they stay put when the tempo changes; say so before changing it.
@@ -708,7 +736,7 @@ export async function projectView(root, projectId) {
   root.replaceChildren(
     h(
       'section.project',
-      h('header.bar', h('a.link', { href: '#/' }, '← Projects'), h('h1', state.data.name)),
+      h('header.bar', h('a.link', { href: '#/' }, '← Projects'), title),
       settingsEl,
       h(
         'div.stage',
@@ -717,7 +745,7 @@ export async function projectView(root, projectId) {
           'div.side',
           preview,
           h('div.meter', meter),
-          h('div.transport', h('div.time', clock, where), h('div.buttons', startButton, playButton, recordButton)),
+          h('div.transport', h('div.time', clock, where), h('div.buttons', playButton, recordButton)),
         ),
         deviceList,
       ),
@@ -744,10 +772,6 @@ export async function projectView(root, projectId) {
         loopButton,
         h('button', { onclick: () => timeline.zoom(1 / 1.5), title: 'Zoom out' }, '−'),
         h('button', { onclick: () => timeline.zoom(1.5), title: 'Zoom in' }, '+'),
-        h(
-          'span.hint',
-          'Drag a take to move it, its edges to trim. T splits at the playhead, Delete removes the clicked piece, right-click for more. Drag on the ruler to loop; click the loop to turn it on or off, double-click to remove it. Alt: no snapping.',
-        ),
       ),
       h(
         'div.timeline',

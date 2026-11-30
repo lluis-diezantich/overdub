@@ -6,7 +6,7 @@ import { dragLoop, hitLoop, makeLoop } from './loop.js'
 export const RULER = 28
 export const ROW = 76
 const PAD = 6
-const COLORS = ['#6cc3a8', '#e3b04b', '#8fa8e8', '#e88aa8', '#b3d36b', '#d99a6c', '#a98fe0', '#6cc9d9']
+export const COLORS = ['#6cc3a8', '#e3b04b', '#8fa8e8', '#e88aa8', '#b3d36b', '#d99a6c', '#a98fe0', '#6cc9d9']
 // Takes still converting have no length yet; show them this long.
 const PENDING_LENGTH = 2
 

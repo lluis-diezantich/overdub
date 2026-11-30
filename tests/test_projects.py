@@ -52,7 +52,7 @@ def test_create_list_open_rename_delete(client: Client, store: Store) -> None:
     assert project['name'] == 'First song'
     assert project['tempo'] == 92
     assert project['timeSignature'] == [4, 4]
-    assert project['click'] == {'enabled': True, 'volume': 0.7, 'countIn': True}
+    assert project['click'] == {'enabled': True, 'volume': 0.7, 'countIn': False}
 
     code, projects = client.json('GET', '/api/projects')
     assert code == 200

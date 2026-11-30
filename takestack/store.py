@@ -20,7 +20,7 @@ ID_RE = re.compile(r'[0-9a-f]{12}')
 # Takes still uploading or converting are only cleaned up once this old (e.g. abandoned uploads).
 STALE_AFTER = timedelta(days=1)
 
-DEFAULT_CLICK = {'enabled': True, 'volume': 0.7, 'countIn': True}
+DEFAULT_CLICK = {'enabled': True, 'volume': 0.7, 'countIn': False}
 
 
 class NotFound(Exception):

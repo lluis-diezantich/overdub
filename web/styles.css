@@ -241,7 +241,7 @@ button.record.on {
 
 .timeline {
   display: grid;
-  grid-template-columns: 330px minmax(0, 1fr);
+  grid-template-columns: 260px minmax(0, 1fr);
   background: var(--panel);
   border-radius: var(--radius);
   overflow: hidden;
@@ -258,10 +258,8 @@ button.record.on {
 
 .track {
   display: flex;
-  flex-wrap: wrap;
-  align-content: center;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   height: 76px;
   padding: 0 8px;
   border-bottom: 1px solid var(--line);
@@ -275,12 +273,29 @@ button.record.on {
 }
 
 .track-name {
-  width: 130px;
+  flex: 1;
+  min-width: 0;
   padding: 3px 8px;
 }
 
-.track .volume {
-  width: 90px;
+.track .ms {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.track .ms button.toggle {
+  width: 26px;
+  padding: 0;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  line-height: 20px;
+}
+
+.track button.toggle.on:not(.solo) {
+  background: #c0473a;
+  border-color: #c0473a;
+  color: #fff;
 }
 
 .track select {
@@ -539,4 +554,133 @@ label.button:hover {
 
 .tile video[hidden] {
   display: none;
+}
+
+input.title {
+  font-size: 1.4rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  margin-left: -8px;
+  background: none;
+  border: 1px solid transparent;
+  min-width: 0;
+  width: 32ch;
+}
+
+input.title:hover {
+  border-color: var(--line);
+}
+
+input.title:focus {
+  border-color: var(--accent);
+  outline: none;
+  background: var(--panel);
+}
+
+details.more {
+  position: relative;
+  align-self: flex-end;
+}
+
+details.more summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+}
+
+details.more summary::-webkit-details-marker {
+  display: none;
+}
+
+details.more[open] summary {
+  border-color: var(--accent);
+}
+
+.more-panel {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  left: 0;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+  white-space: nowrap;
+}
+
+/* Volume knob (from tocardoida) */
+
+.knob {
+  --size: 28px;
+  position: relative;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  cursor: ns-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.knob::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from -135deg,
+    var(--c, var(--accent)) calc(var(--fraction) * 270deg),
+    #33363c calc(var(--fraction) * 270deg) 270deg,
+    transparent 270deg
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+}
+
+.knob-dial {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #44474f, #24262b);
+  border: 1px solid #50535b;
+  box-sizing: border-box;
+  transform: rotate(var(--angle));
+}
+
+.knob-pointer {
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  width: 2px;
+  height: 7px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: #eee;
+}
+
+.knob:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.knob-value {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 20;
+  display: none;
+  transform: translateX(-50%);
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #000;
+  color: #fff;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.knob.active .knob-value {
+  display: block;
 }

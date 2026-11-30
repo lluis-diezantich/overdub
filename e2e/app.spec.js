@@ -11,23 +11,22 @@ test('record a take and see it converted', async ({ page }) => {
   await expect(record).toBeEnabled()
   await page.keyboard.press('r')
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible()
-  // Count-in at 100 BPM is 2.4 s; record about 2 s after it.
+  // Record about 4.5 s.
   await page.waitForTimeout(4500)
   await page.keyboard.press(' ')
 
-  const status = page.locator('.track .take-status')
-  await expect(status).toHaveText(/^0:0\d/, { timeout: 30_000 })
+  await expect(page.locator('.track')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })
   await expect(page.locator('.grid .tile')).toHaveCount(1)
 
   await page.reload()
-  await expect(page.locator('.track .take-status')).toHaveText(/^0:0\d/)
+  await expect(page.locator('.track')).toHaveAttribute('data-state', 'ready')
 })
 
 test('projects can be renamed and deleted', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'New project' }).click()
-  await page.getByLabel('Name', { exact: true }).fill('Bass line')
-  await page.getByLabel('Name', { exact: true }).press('Tab')
+  await page.getByLabel('Project name').fill('Bass line')
+  await page.getByLabel('Project name').press('Enter')
   await page.getByRole('link', { name: '← Projects' }).click()
   await expect(page.getByRole('link', { name: 'Bass line' })).toBeVisible()
   page.once('dialog', (d) => d.accept())
@@ -69,11 +68,11 @@ test('recording a new track plays the earlier one alongside', async ({ page, req
   const projectId = await projectWithTakes(request, 1)
   await page.goto(`/#/project/${projectId}`)
   await page.getByRole('button', { name: '+ Add track' }).click()
-  await expect(page.locator('.track.selected .take-status')).toHaveText('Empty')
+  await expect(page.locator('.track.selected')).toHaveAttribute('data-state', 'empty')
   await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
 
   await page.keyboard.press('r')
-  // After the 2.4 s count-in, the first take plays while recording.
+  // The first take plays while recording.
   await page.waitForTimeout(3500)
   const playing = await page.locator('.grid .tile video').evaluate((v) => !v.paused && v.currentTime > 0.3)
   expect(playing).toBe(true)
@@ -88,7 +87,7 @@ test('move and trim takes on the timeline, with undo and redo', async ({ page, r
   const clip = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks[0].takes[0]?.clips[0]
   await page.goto(`/#/project/${projectId}`)
   const canvas = page.locator('.lanes canvas')
-  await expect(page.locator('.track .take-status')).toHaveText(/^0:06/)
+  await expect(page.locator('.track')).toHaveAttribute('data-state', 'ready')
   // The device warnings appear once the camera is open and move the timeline down: wait for them.
   await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
   await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }))
@@ -111,14 +110,17 @@ test('move and trim takes on the timeline, with undo and redo', async ({ page, r
 
   await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(clip).toMatchObject({ start: 1.8, length: null })
+  const redone = page.waitForResponse((r) => r.request().method() === 'PUT')
   await page.keyboard.press('ControlOrMeta+Shift+z')
+  await redone
   await expect.poll(clip).toMatchObject({ length: 4.8 })
 
-  await page.getByRole('button', { name: 'Delete take' }).click()
-  await expect(page.locator('.track .take-status')).toHaveText('Empty')
+  await page.mouse.click(box.x + 150, lane)
+  await page.keyboard.press('Delete')
+  await expect(page.locator('.track')).toHaveAttribute('data-state', 'empty')
   await page.getByRole('button', { name: 'Undo' }).click()
   // The trimmed take is 4.8 s long.
-  await expect(page.locator('.track .take-status')).toHaveText(/^0:05/)
+  await expect(page.locator('.track')).toHaveAttribute('title', /^0:05/)
 
   // Clicking the ruler moves the playhead.
   await page.mouse.click(box.x + 200, box.y + 10)
@@ -149,7 +151,8 @@ test('import an audio file as a new track, and undo it', async ({ page }) => {
   await page.getByRole('button', { name: 'New project' }).click()
   await page.locator('input[type=file]').setInputFiles(backingTrack())
   const track = page.locator('.track', { has: page.locator('input[value="Backing track"]') })
-  await expect(track.locator('.take-status')).toHaveText(/^0:03/, { timeout: 30_000 })
+  await expect(track).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })
+  await expect(track).toHaveAttribute('title', /^0:03/)
   // Audio only: nothing in the video grid, but it can be played.
   await expect(page.locator('.grid .tile')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Play' })).toBeEnabled()
@@ -168,7 +171,7 @@ test('split a take, delete and join pieces, and loop playback', async ({ page, r
   const projectId = await projectWithTakes(request, 1)
   const clips = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks[0].takes[0].clips
   await page.goto(`/#/project/${projectId}`)
-  await expect(page.locator('.track .take-status')).toHaveText(/^0:06/)
+  await expect(page.locator('.track')).toHaveAttribute('data-state', 'ready')
   // The device warnings appear once the camera is open and move the timeline down: wait for them.
   await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
   const canvas = page.locator('.lanes canvas')
@@ -224,7 +227,7 @@ test('T splits at the playhead and Delete removes the clicked piece', async ({ p
   const projectId = await projectWithTakes(request, 1)
   const clips = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks[0].takes[0]?.clips
   await page.goto(`/#/project/${projectId}`)
-  await expect(page.locator('.track .take-status')).toHaveText(/^0:06/)
+  await expect(page.locator('.track')).toHaveAttribute('data-state', 'ready')
   // The device warnings appear once the camera is open and move the timeline down: wait for them.
   await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
   const canvas = page.locator('.lanes canvas')
@@ -251,7 +254,7 @@ test('T splits at the playhead and Delete removes the clicked piece', async ({ p
   expect(await clips()).toEqual([{ start: 2, offset: 2, length: null }])
   await page.mouse.click(box.x + 150, lane)
   await press('Backspace')
-  await expect(page.locator('.track .take-status')).toHaveText('Empty')
+  await expect(page.locator('.track')).toHaveAttribute('data-state', 'empty')
   await press('ControlOrMeta+z')
   expect(await clips()).toEqual([{ start: 2, offset: 2, length: null }])
 })
@@ -269,7 +272,7 @@ test('recording again on a track adds to its take', async ({ page, request }) =>
   const canvas = page.locator('.lanes canvas')
   await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const box = await canvas.boundingBox()
-  // Record about a second from a timeline position (40 px per second), after the 2.4 s count-in.
+  // Record about 3.5 s from a timeline position (40 px per second).
   const recordAt = async (x) => {
     await page.mouse.click(box.x + x, box.y + 10)
     await page.keyboard.press('r')
