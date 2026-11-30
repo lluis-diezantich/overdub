@@ -137,8 +137,19 @@ button.record.on {
 .settings {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 20px;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.settings > * {
+  align-self: center;
+}
+
+.settings label.tempo {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
 }
 
 .settings label {
@@ -150,7 +161,12 @@ button.record.on {
 }
 
 .settings input[type='number'] {
-  width: 90px;
+  width: 72px;
+}
+
+.project-bar input.title {
+  flex: 1 1 12ch;
+  width: auto;
 }
 
 .stage {
@@ -477,7 +493,7 @@ button.on:not(.record):not(.toggle) {
   position: absolute;
   z-index: 5;
   top: calc(100% + 6px);
-  left: 0;
+  right: 0;
   width: max-content;
   padding: 16px;
   background: var(--panel);
@@ -615,7 +631,7 @@ details.more[open] summary {
   position: absolute;
   z-index: 5;
   top: calc(100% + 6px);
-  left: 0;
+  right: 0;
   padding: 12px;
   background: var(--panel);
   border: 1px solid var(--line);

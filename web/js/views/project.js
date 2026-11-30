@@ -491,23 +491,27 @@ export async function projectView(root, projectId) {
     const p = state.data
     const field = (label, input) => h('label', h('span', label), input)
     settingsEl.replaceChildren(
-      field(
-        'Tempo',
+      h(
+        'label.tempo',
+        { title: 'Tempo' },
         h('input', {
           type: 'number',
           min: 20,
           max: 300,
           value: p.tempo,
+          'aria-label': 'Tempo',
           onchange: (e) => changeTiming(e, (d) => (d.tempo = Number(e.target.value))),
         }),
+        h('span', 'BPM'),
       ),
-      field(
-        'Time',
-        h(
-          'select',
-          { onchange: (e) => changeTiming(e, (d) => (d.timeSignature = e.target.value.split('/').map(Number))) },
-          SIGNATURES.map((s) => h('option', { value: s, selected: s === p.timeSignature.join('/') }, s)),
-        ),
+      h(
+        'select',
+        {
+          'aria-label': 'Time signature',
+          title: 'Time signature',
+          onchange: (e) => changeTiming(e, (d) => (d.timeSignature = e.target.value.split('/').map(Number))),
+        },
+        SIGNATURES.map((s) => h('option', { value: s, selected: s === p.timeSignature.join('/') }, s)),
       ),
       h(
         'div.click-controls',
@@ -742,8 +746,7 @@ export async function projectView(root, projectId) {
   root.replaceChildren(
     h(
       'section.project',
-      h('header.bar', h('a.link', { href: '#/' }, '← Projects'), title),
-      settingsEl,
+      h('header.bar.project-bar', h('a.link', { href: '#/' }, '← Projects'), title, settingsEl),
       h(
         'div.stage',
         grid.el,
