@@ -123,6 +123,7 @@ export async function projectView(root, projectId) {
     onMenu: (target) => openMenu(target),
     peaksUrl: (takeId) => api.takeUrl(projectId, takeId, 'peaks'),
     onSeek: (t) => seek(t),
+    onRedraw: () => wake(),
     onSelect: (trackId, mode) => select(trackId, mode),
     onClips: (changes) => moveClips(changes),
   })
@@ -167,6 +168,7 @@ export async function projectView(root, projectId) {
   }
 
   async function toggleRecording() {
+    queueMicrotask(wake)
     if (recording) return stopRecording()
     if (!stream || blocked) return
     recordButton.disabled = true
@@ -197,6 +199,7 @@ export async function projectView(root, projectId) {
         send: (takeId, part, at, blob) => api.appendPart(projectId, takeId, part, at, blob),
       })
       recording = { trackId, playAt, from }
+      wake()
       grid.render(state.data, trackId)
       setIcon(recordButton, 'stop', 'Stop (Space)')
       recordButton.classList.add('on')
@@ -209,6 +212,7 @@ export async function projectView(root, projectId) {
   }
 
   async function stopRecording() {
+    queueMicrotask(wake)
     recording = null
     const startedFrom = player.playing?.from ?? player.position
     player.stop()
@@ -239,6 +243,7 @@ export async function projectView(root, projectId) {
   }
 
   async function togglePlay() {
+    queueMicrotask(wake)
     if (recording) return
     if (player.isPlaying) {
       player.stop()
@@ -250,9 +255,11 @@ export async function projectView(root, projectId) {
       player.play(state.data, player.position, playOptions())
     }
     setIcon(playButton, player.isPlaying ? 'pause' : 'play', player.isPlaying ? 'Pause (Space)' : 'Play (Space)')
+    wake()
   }
 
   function seek(t) {
+    queueMicrotask(wake)
     if (recording) return
     const wasPlaying = player.isPlaying
     player.stop()
@@ -289,6 +296,7 @@ export async function projectView(root, projectId) {
   // 'only' selects just this track, 'add' adds it, 'toggle' adds or removes it; with no mode, a track
   // that's already selected keeps the selection as it is.
   function select(trackId, mode) {
+    queueMicrotask(wake)
     if (mode === 'toggle' && selectedTracks.has(trackId)) {
       selectedTracks.delete(trackId)
       if (selectedTrack === trackId) selectedTrack = [...selectedTracks].at(-1) ?? null
@@ -401,6 +409,7 @@ export async function projectView(root, projectId) {
   }
 
   function setLoop(next) {
+    queueMicrotask(wake)
     loop = next
     // The loop is drawn on the ruler; this is for tests and assistive tech.
     timeline.canvas.dataset.loop = loop ? (loop.active ? 'on' : 'off') : 'none'
@@ -452,6 +461,7 @@ export async function projectView(root, projectId) {
   }
 
   function toStart() {
+    queueMicrotask(wake)
     if (recording) return
     const wasPlaying = player.isPlaying
     player.stop()
@@ -461,6 +471,7 @@ export async function projectView(root, projectId) {
   }
 
   function tick() {
+    frame = null
     const pos = player.heardPosition()
     grid.sync(pos, player.isPlaying)
     clock.textContent = formatTime(pos)
@@ -476,7 +487,13 @@ export async function projectView(root, projectId) {
       player.seek(projectLength(state.data))
       setIcon(playButton, 'play', 'Play (Space)')
     }
-    frame = requestAnimationFrame(tick)
+    // Keep drawing every frame only while something moves; otherwise wait for the next change.
+    if (player.isPlaying || recording || timeline.busy) wake()
+  }
+
+  // Draw on the next frame. Called after every change, and by tick itself while playing or recording.
+  function wake() {
+    frame ??= requestAnimationFrame(tick)
   }
 
   function watch(takeId) {
@@ -716,6 +733,7 @@ export async function projectView(root, projectId) {
   }
 
   function render() {
+    queueMicrotask(wake)
     for (const key of Object.keys(volumeOverrides)) delete volumeOverrides[key]
     renderSettings()
     renderTracks()
@@ -785,7 +803,7 @@ export async function projectView(root, projectId) {
     ),
   )
   render()
-  frame = requestAnimationFrame(tick)
+  wake()
   document.addEventListener('keydown', onKey)
   for (const track of state.data.tracks)
     for (const take of track.takes) if (['uploading', 'processing'].includes(take.info?.status)) watch(take.id)

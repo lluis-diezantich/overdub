@@ -4,13 +4,12 @@ Ideas and known gaps, not yet planned. ⚠️ marks bugs or gaps in what already
 
 Suggested order: grid order, pre-roll and a recording indicator.
 
-Done: takes-per-track limit raised (1,000), recordings stream to disk while they're made (D32).
+Done: takes-per-track limit raised (1,000), recordings stream to disk while they're made (D32), the page only draws while something moves.
 
 ## Code
 
 - **Pieces are identified by their exact numbers** (start, offset, length). This is fragile and caused several of the races found in testing. Give each piece an id.
 - **`web/js/views/project.js` is about 800 lines.** Split into transport, track list, editing actions, recording and the settings bar.
-- **The timeline redraws every frame even when nothing changes.** Redraw only while playing or editing.
 - **Leftovers:** the Take menu kept for old projects, Firefox calibration paths on the server, per-browser calibration now that the app is Chrome-only.
 - **Video grid:** each tile keeps one `<video>` per recording its pieces come from, which adds up after many re-recordings.
 - **Export speed:** use the Mac's hardware H.264 encoder (`h264_videotoolbox`) instead of software encoding.

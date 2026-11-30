@@ -389,3 +389,33 @@ test('Shift+click selects several tracks and pieces to edit them together', asyn
   await page.mouse.click(box.x + 40, lane(1))
   await expect(page.locator('.track.selected')).toHaveCount(1)
 })
+
+test('the page only draws while something is moving', async ({ page, request }) => {
+  await page.addInitScript(() => {
+    window.frames_ = 0
+    const raf = window.requestAnimationFrame.bind(window)
+    window.requestAnimationFrame = (cb) => {
+      window.frames_++
+      return raf(cb)
+    }
+  })
+  const projectId = await projectWithTakes(request, 1)
+  await page.goto(`/#/project/${projectId}`)
+  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
+  await page.waitForTimeout(1000)
+  const frames = () => page.evaluate(() => window.frames_)
+
+  const idleStart = await frames()
+  await page.waitForTimeout(2000)
+  expect((await frames()) - idleStart).toBeLessThan(5)
+
+  await page.keyboard.press(' ')
+  const playStart = await frames()
+  await page.waitForTimeout(1000)
+  expect((await frames()) - playStart).toBeGreaterThan(20)
+  await page.keyboard.press(' ')
+  await page.waitForTimeout(500)
+  const stopped = await frames()
+  await page.waitForTimeout(1000)
+  expect((await frames()) - stopped).toBeLessThan(5)
+})

@@ -26,14 +26,38 @@ export class TimelineView {
     this.picks = []
     this.canvas = h('canvas')
     this.el = h('div.lanes', this.canvas)
-    this.canvas.addEventListener('pointerdown', (e) => this.down(e))
-    this.canvas.addEventListener('pointermove', (e) => this.move(e))
-    this.canvas.addEventListener('pointerup', (e) => this.up(e))
-    this.canvas.addEventListener('pointercancel', () => (this.drag = null))
-    this.canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false })
-    this.canvas.addEventListener('contextmenu', (e) => this.menu(e))
-    this.canvas.addEventListener('dblclick', (e) => this.doubleClick(e))
-    new ResizeObserver(() => this.resize()).observe(this.el)
+    // The page only redraws when something changes (see onRedraw), so every event that can change the
+    // picture asks for one.
+    const then = (handler) => (e) => {
+      handler.call(this, e)
+      this.redraw()
+    }
+    this.canvas.addEventListener('pointerdown', then(this.down))
+    this.canvas.addEventListener('pointermove', (e) => {
+      this.move(e)
+      if (this.drag) this.redraw()
+    })
+    this.canvas.addEventListener('pointerup', then(this.up))
+    this.canvas.addEventListener(
+      'pointercancel',
+      then(() => (this.drag = null)),
+    )
+    this.canvas.addEventListener('wheel', then(this.wheel), { passive: false })
+    this.canvas.addEventListener('contextmenu', then(this.menu))
+    this.canvas.addEventListener('dblclick', then(this.doubleClick))
+    new ResizeObserver(() => {
+      this.resize()
+      this.redraw()
+    }).observe(this.el)
+  }
+
+  redraw() {
+    this.onRedraw?.()
+  }
+
+  // True while something is being dragged, so the page keeps drawing every frame.
+  get busy() {
+    return this.drag != null
   }
 
   resize() {
@@ -55,7 +79,10 @@ export class TimelineView {
         this.peaks.set(take.id, null)
         fetch(this.peaksUrl(take.id))
           .then((res) => res.json())
-          .then((data) => this.peaks.set(take.id, data))
+          .then((data) => {
+            this.peaks.set(take.id, data)
+            this.redraw()
+          })
           .catch(() => this.peaks.delete(take.id))
       }
     }
