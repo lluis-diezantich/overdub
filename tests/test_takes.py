@@ -278,3 +278,53 @@ def test_a_take_can_borrow_pieces_from_another_take_of_its_track(
     body = editable(other)
     body['tracks'][0]['takes'][1]['clips'][2]['offset'] = 11.0
     assert 'after the end' in client.json('PUT', f'/api/projects/{pid}', body)[1]['error']
+
+
+def test_recording_again_adds_to_the_tracks_take(
+    client: Client, project: dict[str, Any], store: Store
+) -> None:
+    project, first = new_take(client, project)
+    pid = project['id']
+    track_id = project['tracks'][0]['id']
+    store.update_take(pid, first, status='ready', duration=6.0)
+
+    def record(start: float, duration: float) -> tuple[str, dict[str, Any]]:
+        body = {
+            'trackId': track_id, 'recordStart': start, 'recordFrom': start, 'hasVideo': True,
+            'browser': 'chrome', 'duration': duration,
+        }  # fmt: skip
+        code, out = client.json('POST', f'/api/projects/{pid}/takes', body)
+        assert code == 201, out
+        return out['takeId'], out['project']['tracks'][0]
+
+    # Later on the track, after the first recording: it's added as a piece, the take stays the same.
+    later, track = record(8.0, 2.0)
+    assert track['activeTakeId'] == first
+    [take] = [k for k in track['takes'] if k['id'] == first]
+    assert take['clips'] == [
+        {'start': 0.0, 'offset': 0.0, 'length': None},
+        {'start': 8.0, 'offset': 0.0, 'length': 2.0, 'take': later},
+    ]
+
+    # Over part of it: only the recorded stretch is replaced.
+    store.update_take(pid, later, status='ready', duration=2.0)
+    middle, track = record(2.0, 1.5)
+    [take] = [k for k in track['takes'] if k['id'] == first]
+    assert take['clips'] == [
+        {'start': 0.0, 'offset': 0.0, 'length': 2.0},
+        {'start': 2.0, 'offset': 0.0, 'length': 1.5, 'take': middle},
+        {'start': 3.5, 'offset': 3.5, 'length': None},
+        {'start': 8.0, 'offset': 0.0, 'length': 2.0, 'take': later},
+    ]
+
+
+def test_first_recording_on_a_track_becomes_its_take(client: Client, project: dict[str, Any]) -> None:
+    project, track_id = with_track(client, project)
+    body = {
+        'trackId': track_id, 'recordStart': 0, 'recordFrom': 0, 'hasVideo': True, 'browser': 'chrome',
+        'duration': 3.0,
+    }  # fmt: skip
+    _, out = client.json('POST', f'/api/projects/{project["id"]}/takes', body)
+    track = out['project']['tracks'][0]
+    assert track['activeTakeId'] == out['takeId']
+    assert track['takes'][0]['clips'] == [{'start': 0.0, 'offset': 0.0, 'length': None}]

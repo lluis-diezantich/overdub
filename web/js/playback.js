@@ -33,7 +33,7 @@ export function activeTake(track) {
   return track.takes.find((k) => k.id === track.activeTakeId) ?? null
 }
 
-// Which take a piece's audio and video come from: its own, or another take of the track (around a punch-in).
+// Which recording a piece's audio and video come from: the take's own, or one added to it later.
 export function clipSource(take, clip) {
   return clip.take ?? take.id
 }

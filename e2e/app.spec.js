@@ -117,7 +117,8 @@ test('move and trim takes on the timeline, with undo and redo', async ({ page, r
   await page.getByRole('button', { name: 'Delete take' }).click()
   await expect(page.locator('.track .take-status')).toHaveText('Empty')
   await page.getByRole('button', { name: 'Undo' }).click()
-  await expect(page.locator('.track .take-status')).toHaveText(/^0:06/)
+  // The trimmed take is 4.8 s long.
+  await expect(page.locator('.track .take-status')).toHaveText(/^0:05/)
 
   // Clicking the ruler moves the playhead.
   await page.mouse.click(box.x + 200, box.y + 10)
@@ -255,42 +256,48 @@ test('T splits at the playhead and Delete removes the clicked piece', async ({ p
   expect(await clips()).toEqual([{ start: 2, offset: 2, length: null }])
 })
 
-test('punch-in replaces only the recorded stretch of a take', async ({ page, request }) => {
+test('recording again on a track adds to its take', async ({ page, request }) => {
   const projectId = await projectWithTakes(request, 1)
   const track = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks[0]
-  const oldId = (await track()).takes[0].id
+  const firstId = (await track()).takes[0].id
+  const clips = async () => {
+    const t = await track()
+    return t.takes.find((k) => k.id === t.activeTakeId).clips
+  }
   await page.goto(`/#/project/${projectId}`)
   await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
   const canvas = page.locator('.lanes canvas')
   await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const box = await canvas.boundingBox()
+  // Record about a second from a timeline position (40 px per second), after the 2.4 s count-in.
+  const recordAt = async (x) => {
+    await page.mouse.click(box.x + x, box.y + 10)
+    await page.keyboard.press('r')
+    await page.waitForTimeout(3500)
+    await page.keyboard.press(' ')
+  }
 
-  await page.getByRole('button', { name: 'Punch-in' }).click()
-  await expect(page.getByRole('button', { name: 'Punch-in' })).toHaveAttribute('aria-pressed', 'true')
-  // From 1.2 s (48 px), after the 2.4 s count-in, record about a second.
-  await page.mouse.click(box.x + 48, box.y + 10)
-  await page.keyboard.press('r')
-  await page.waitForTimeout(3500)
-  await page.keyboard.press(' ')
+  // After the first recording: added to the same take.
+  await recordAt(320)
+  await expect.poll(async () => (await clips()).length, { timeout: 15_000 }).toBe(2)
+  const [first, later] = await clips()
+  expect((await track()).activeTakeId).toBe(firstId)
+  expect(first).toEqual({ start: 0, offset: 0, length: null })
+  expect(later.start).toBe(8)
+  expect(later.take).toBeTruthy()
+  await expect(page.getByRole('combobox', { name: 'Take' })).toHaveCount(0)
 
-  await expect.poll(async () => (await track()).takes.at(-1).clips.length, { timeout: 15_000 }).toBe(3)
-  const { takes, activeTakeId } = await track()
-  const punch = takes.at(-1)
-  expect(activeTakeId).toBe(punch.id)
-  const [before, recorded, after] = punch.clips
-  expect(before).toEqual({ start: 0, offset: 0, length: 1.2, take: oldId })
-  expect(recorded.start).toBe(1.2)
-  expect(recorded.take).toBeUndefined()
-  expect(after.take).toBe(oldId)
-  expect(after.start).toBeCloseTo(recorded.start + recorded.length, 5)
-  expect(after.offset).toBeCloseTo(after.start, 5)
-  await expect(page.getByRole('combobox', { name: 'Take' })).toContainText('Take 2 (punch-in)')
+  // Over part of it: only that stretch is replaced.
+  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
+  await recordAt(80)
+  await expect.poll(async () => (await clips()).length, { timeout: 15_000 }).toBe(4)
+  const [before, middle, after] = await clips()
+  expect(before).toEqual({ start: 0, offset: 0, length: 2 })
+  expect(middle.start).toBe(2)
+  expect(after.start).toBeCloseTo(middle.start + middle.length, 5)
+  expect(after.take).toBeUndefined()
 
-  // The old take can't go while the punch-in uses it; one undo removes the whole punch-in.
-  await page.getByRole('combobox', { name: 'Take' }).selectOption({ label: 'Take 1' })
-  await page.getByRole('button', { name: 'Delete take' }).click()
-  await expect(page.locator('.toast.error')).toContainText('uses this take')
+  // Undo takes the last recording out again.
   await page.keyboard.press('ControlOrMeta+z')
-  await page.keyboard.press('ControlOrMeta+z')
-  await expect.poll(async () => (await track()).takes.length).toBe(1)
+  await expect.poll(async () => (await clips()).length).toBe(2)
 })

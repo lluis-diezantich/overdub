@@ -5,7 +5,7 @@ const EPS = 1e-6
 const round = (t) => Math.round(t * 1e6) / 1e6
 
 // `duration` is the length of the take a piece comes from: a number, or a function of the piece when the
-// pieces come from different takes (around a punch-in).
+// pieces come from different recordings (a recording added later on the track).
 const lengthOf = (duration, clip) => (typeof duration === 'function' ? duration(clip) : duration)
 const sameSource = (a, b) => (a.take ?? null) === (b.take ?? null)
 const withSource = (clip, fields) => (clip.take ? { ...fields, take: clip.take } : fields)
@@ -73,28 +73,6 @@ export function restoreWhole(clips, placement) {
   return [
     zero >= 0 ? { start: round(zero), offset: 0, length: null } : { start: 0, offset: round(-zero), length: null },
   ]
-}
-
-// The pieces of `clips` with the stretch from `from` to `to` cut out, for a punch-in.
-export function cutOut(clips, duration, from, to) {
-  const out = []
-  for (const clip of clips) {
-    const end = clipEnd(clip, lengthOf(duration, clip))
-    if (clip.start < from) {
-      const keep = Math.min(end, from) - clip.start
-      if (keep > MIN_CLIP) out.push(withSource(clip, { start: clip.start, offset: clip.offset, length: round(keep) }))
-    }
-    if (end > to) {
-      const start = Math.max(clip.start, to)
-      const piece = withSource(clip, {
-        start: round(start),
-        offset: round(clip.offset + (start - clip.start)),
-        length: clip.length == null ? null : round(end - start),
-      })
-      if (end - start > MIN_CLIP) out.push(piece)
-    }
-  }
-  return sortClips(out)
 }
 
 // The part of a clip that falls between timeline times `from` and `to`, to play `delay` seconds after

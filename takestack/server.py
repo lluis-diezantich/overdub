@@ -217,6 +217,8 @@ class Handler(BaseHTTPRequestHandler):
         record_from = number(body.get('recordFrom'), 'recording position', 0, 6 * 3600)
         has_video = boolean(body.get('hasVideo'), 'has video')
         media_start = number(body.get('mediaStart', 0), 'camera start', -60, 60)
+        duration = body.get('duration')
+        duration = None if duration is None else number(duration, 'recording length', 0, 6 * 3600)
         browser = body.get('browser')
         if browser not in BROWSERS:
             raise InvalidInput('browser must be chrome, firefox or other')
@@ -239,7 +241,10 @@ class Handler(BaseHTTPRequestHandler):
             'uploaded': [],
             'error': None,
         }
-        take_id = store.add_take(pid, track_id, info, {'start': start, 'offset': offset, 'length': None})
+        # Where the recording ends on the timeline, so it can go into the track's take as a piece.
+        until = None if duration is None else record_start + duration - latency
+        first = {'start': start, 'offset': offset, 'length': None}
+        take_id = store.add_take(pid, track_id, info, first, until)
         return {'takeId': take_id, 'project': project.payload()}
 
     def _upload(self, pid: str, tid: str, part: str) -> dict[str, Any]:

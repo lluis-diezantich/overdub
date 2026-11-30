@@ -7,6 +7,7 @@ import re
 import secrets
 import shutil
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -151,6 +152,36 @@ def clip(value: object) -> dict[str, Any]:
 
 def clip_source(c: dict[str, Any], take_id: str) -> str:
     return c.get('take') or take_id
+
+
+MIN_PIECE = 0.05
+
+
+def cut_out(
+    clips: list[dict[str, Any]], end_of: Callable[[dict[str, Any]], float], start: float, stop: float
+) -> list[dict[str, Any]]:
+    """The pieces with the stretch from `start` to `stop` removed; `end_of(clip)` is where a piece ends."""
+    out = []
+    for c in clips:
+        end = end_of(c)
+        if end <= start or c['start'] >= stop:
+            out.append(c)
+            continue
+        if c['start'] < start and min(end, start) - c['start'] > MIN_PIECE:
+            out.append({**c, 'length': round(min(end, start) - c['start'], 6)})
+        if end > stop:
+            s = max(c['start'], stop)
+            if end - s > MIN_PIECE:
+                length = None if c['length'] is None else round(end - s, 6)
+                out.append(
+                    {
+                        **c,
+                        'start': round(s, 6),
+                        'offset': round(c['offset'] + s - c['start'], 6),
+                        'length': length,
+                    }
+                )
+    return sorted(out, key=lambda c: c['start'])
 
 
 def clip_end(c: dict[str, Any], duration: float | None) -> float | None:
@@ -355,9 +386,19 @@ class Store:
         return tracks
 
     def add_take(
-        self, project_id: str, track_id: str, info: dict[str, Any], first_clip: dict[str, Any]
+        self,
+        project_id: str,
+        track_id: str,
+        info: dict[str, Any],
+        first_clip: dict[str, Any],
+        until: float | None = None,
     ) -> str:
-        """Create a take's folder and make it the active take of the track. Returns the take id."""
+        """Create a take's folder and put it on the track. Returns the take id.
+
+        With `until` (where the recording ends on the timeline) and a take already on the track, the
+        recording is added to that take as a piece, replacing whatever it covers. Otherwise it becomes
+        the track's take.
+        """
         with self.lock:
             project = self.project(project_id)
             data = project.read()
@@ -369,7 +410,19 @@ class Store:
             # The first placement is kept so a split-up take can be restored to how it was recorded.
             project.write_take({'id': take_id, 'created': now(), **info, 'placement': first_clip})
             track['takes'].append({'id': take_id, 'clips': [first_clip]})
-            track['activeTakeId'] = take_id
+            base = next((k for k in track['takes'] if k['id'] == track['activeTakeId']), None)
+            if base is not None and until is not None and until > first_clip['start']:
+
+                def end_of(c: dict[str, Any]) -> float:
+                    duration = project.take(clip_source(c, base['id'])).get('duration')
+                    end = clip_end(c, duration)
+                    return math.inf if end is None else end
+
+                piece = {**first_clip, 'length': round(until - first_clip['start'], 6), 'take': take_id}
+                kept = cut_out(base['clips'], end_of, first_clip['start'], until)
+                base['clips'] = sorted([*kept, piece], key=lambda c: c['start'])
+            else:
+                track['activeTakeId'] = take_id
             data['revision'] += 1
             data['updated'] = now()
             project.write(data)

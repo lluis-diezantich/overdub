@@ -3,13 +3,13 @@ import { h, toast } from '../dom.js'
 import { checkInput, checkOutput, openStream, outputLabel } from '../devices.js'
 import { Engine } from '../engine.js'
 import { formatTime, position as barBeat } from '../music.js'
-import { activeTake, pieces, projectLength, sourceTake } from '../playback.js'
+import { activeTake, clipLength, pieces, projectLength, sourceTake } from '../playback.js'
 import { Player } from '../player.js'
 import { VideoGrid } from '../video-grid.js'
 import { TimelineView } from '../timeline-view.js'
 import { ExportPanel } from '../export-panel.js'
 import { showMenu } from '../menu.js'
-import { clipIndexAt, cutOut, joinNext, nextInTake, removeClip, restoreWhole, sortClips, splitClip } from '../edits.js'
+import { clipIndexAt, joinNext, nextInTake, removeClip, restoreWhole, sortClips, splitClip } from '../edits.js'
 import { snapToBeat } from '../music.js'
 import { browserFamily, ONLY_IN_CHROME, RECORDING_BROWSER } from '../calibration.js'
 import { newTrack, ProjectState } from '../project-state.js'
@@ -34,7 +34,6 @@ export async function projectView(root, projectId) {
   const grid = new VideoGrid((takeId) => api.takeUrl(projectId, takeId, 'video'))
   const volumeOverrides = {}
   let loop = null
-  let punchIn = localStorage.getItem('takestack.punchIn') === '1'
 
   const preview = h('video.preview', { muted: true, autoplay: true, playsInline: true })
   const meter = h('div.meter-fill')
@@ -59,15 +58,6 @@ export async function projectView(root, projectId) {
       },
     },
     'Export…',
-  )
-  const punchButton = h(
-    `button.punch${punchIn ? '.on' : ''}`,
-    {
-      onclick: () => togglePunchIn(),
-      'aria-pressed': String(punchIn),
-      title: 'Punch-in: recording on a track that has a take only replaces from where you start to where you stop',
-    },
-    'Punch-in',
   )
   const loopButton = h(
     'button',
@@ -153,14 +143,12 @@ export async function projectView(root, projectId) {
       player.stop()
       const trackId = selectedTrack
       const from = player.position
-      // With punch-in on, the new take keeps the current take before and after the recorded stretch.
-      const base = punchIn ? activeTake(state.data.tracks.find((t) => t.id === trackId)) : null
       recorder = new TakeRecorder(engine, stream)
       const { playAt } = await recorder.start(state.data, {
         from,
         onPlay: (at, from) => player.play(state.data, from, { at, exclude: trackId }),
       })
-      recording = { trackId, playAt, from, baseId: base?.id ?? null }
+      recording = { trackId, playAt, from }
       grid.render(state.data, trackId)
       recordButton.textContent = 'Stop'
       recordButton.classList.add('on')
@@ -172,44 +160,8 @@ export async function projectView(root, projectId) {
     }
   }
 
-  // Make the new take keep the base take's pieces outside what was just recorded. `end` is the timeline
-  // position of the last recorded sample before the delay correction. Not a separate undo step: undoing the
-  // recording removes both.
-  function punchInto(trackId, takeId, baseId, end) {
-    const track = state.data.tracks.find((t) => t.id === trackId)
-    const recorded = track.takes.find((k) => k.id === takeId)
-    const base = track.takes.find((k) => k.id === baseId)
-    const clip = recorded.clips[0]
-    const to = end - (recorded.info.latency ?? 0)
-    if (!base || to - clip.start < 0.05) return
-    const durationOf = (c) => sourceTake(track, base, c)?.info?.duration ?? null
-    const around = cutOut(
-      base.clips.map((c) => ({ ...c, take: c.take ?? baseId })),
-      durationOf,
-      clip.start,
-      to,
-    )
-    const length = Math.round((to - clip.start) * 1e6) / 1e6
-    state
-      .change(
-        (d) => {
-          const take = d.tracks.find((t) => t.id === trackId)?.takes.find((k) => k.id === takeId)
-          if (take) take.clips = sortClips([...around, { ...clip, length }])
-        },
-        { record: false },
-      )
-      .catch((e) => toast(e.message, 'error'))
-  }
-
-  function togglePunchIn() {
-    punchIn = !punchIn
-    localStorage.setItem('takestack.punchIn', punchIn ? '1' : '0')
-    punchButton.classList.toggle('on', punchIn)
-    punchButton.setAttribute('aria-pressed', String(punchIn))
-  }
-
   async function stopRecording() {
-    const { trackId, baseId } = recording
+    const { trackId } = recording
     recording = null
     const startedFrom = player.playing?.from ?? player.position
     player.stop()
@@ -230,12 +182,13 @@ export async function projectView(root, projectId) {
           mediaStart: take.mediaStart,
           hasVideo: take.hasVideo,
           browser: browserFamily(navigator.userAgent),
+          // Lets the server add the recording to the track's take, replacing only what it covers.
+          duration: take.duration,
         })
         state.set(res.project)
         state.history.record(before)
         return res.takeId
       })
-      if (baseId) punchInto(trackId, takeId, baseId, take.recordStart + take.duration)
       recordButton.disabled = false
       await api.upload(projectId, takeId, 'capture', take.capture)
       await api.upload(projectId, takeId, 'recording', take.media)
@@ -281,9 +234,18 @@ export async function projectView(root, projectId) {
 
   function editClips(trackId, takeId, change) {
     return edit((d) => {
-      const take = d.tracks.find((t) => t.id === trackId)?.takes.find((k) => k.id === takeId)
-      if (take) take.clips = sortClips(change(take.clips))
+      const track = d.tracks.find((t) => t.id === trackId)
+      const take = track?.takes.find((k) => k.id === takeId)
+      if (!take) return
+      const before = new Set(take.clips.map((c) => c.take).filter(Boolean))
+      take.clips = sortClips(change(take.clips))
+      dropUnused(track, before)
     })
+  }
+
+  // Recordings added to a take whose last piece was just removed go too, rather than turning up as takes.
+  function dropUnused(track, ids) {
+    track.takes = track.takes.filter((k) => !ids.has(k.id) || usedBy(track, k.id))
   }
 
   // Edits queue up behind any save in progress, so work out which piece to change when the edit runs.
@@ -302,22 +264,19 @@ export async function projectView(root, projectId) {
   function deletePicked() {
     if (timeline.pickedIndex() < 0) return toast('Click a piece of a take first, then press Delete.')
     const { trackId, takeId, clip } = timeline.picked
-    const owner = state.data.tracks.find((t) => t.id === trackId)
-    const ownerTake = owner.takes.find((k) => k.id === takeId)
-    if (ownerTake.clips.length === 1 && usedBy(owner, takeId)) {
-      return toast(`${usedBy(owner, takeId)} (a punch-in) uses this take; delete that one first.`, 'error')
-    }
     const key = JSON.stringify(clip)
     timeline.picked = null
     edit((d) => {
       const track = d.tracks.find((t) => t.id === trackId)
       const take = track?.takes.find((k) => k.id === takeId)
       if (!take) return
+      const before = new Set(take.clips.map((c) => c.take).filter(Boolean))
       take.clips = take.clips.filter((c) => JSON.stringify(c) !== key)
-      if (take.clips.length) return
       // The last piece goes: the take goes with it.
-      track.takes = track.takes.filter((k) => k.id !== takeId)
-      track.activeTakeId = track.takes.at(-1)?.id ?? null
+      if (!take.clips.length) {
+        take.clips = [clip]
+        dropTake(track, takeId)
+      } else dropUnused(track, before)
     })
   }
 
@@ -374,19 +333,30 @@ export async function projectView(root, projectId) {
     return { loop: loop?.active ? loop : null }
   }
 
-  // A take that another take borrows pieces from (around a punch-in) has to stay.
+  // Recordings added to a take are kept as takes of their own that only that take uses.
+  function versions(track) {
+    const used = new Set(track.takes.flatMap((k) => k.clips.map((c) => c.take).filter(Boolean)))
+    return track.takes.filter((k) => !used.has(k.id))
+  }
+
   function usedBy(track, takeId) {
-    const i = track.takes.findIndex((k) => k.id !== takeId && k.clips.some((c) => c.take === takeId))
-    return i < 0 ? null : `Take ${i + 1}`
+    return track.takes.some((k) => k.id !== takeId && k.clips.some((c) => c.take === takeId))
+  }
+
+  // Delete the track's take, with the recordings that only it uses.
+  function dropTake(track, takeId) {
+    const take = track.takes.find((k) => k.id === takeId)
+    const sources = new Set(take.clips.map((c) => c.take).filter(Boolean))
+    track.takes = track.takes.filter((k) => k.id !== takeId)
+    dropUnused(track, sources)
+    track.activeTakeId = versions(track).at(-1)?.id ?? null
   }
 
   function deleteTake(track) {
-    const user = usedBy(track, track.activeTakeId)
-    if (user) return toast(`${user} (a punch-in) uses this take; delete that one first.`, 'error')
+    const takeId = track.activeTakeId
     edit((d) => {
       const t = d.tracks.find((x) => x.id === track.id)
-      t.takes = t.takes.filter((k) => k.id !== track.activeTakeId)
-      t.activeTakeId = t.takes.at(-1)?.id ?? null
+      if (t?.takes.some((k) => k.id === takeId)) dropTake(t, takeId)
     })
   }
 
@@ -515,7 +485,6 @@ export async function projectView(root, projectId) {
       h('div.ruler-space'),
       ...p.tracks.map((track) => {
         const active = track.takes.find((k) => k.id === track.activeTakeId)
-        const info = active?.info
         return h(
           `div.track${track.id === selectedTrack ? '.selected' : ''}`,
           { onclick: () => ((selectedTrack = track.id), renderTracks()), dataset: { track: track.id } },
@@ -555,19 +524,15 @@ export async function projectView(root, projectId) {
             },
             onchange: (e) => update(track, (t) => (t.volume = Number(e.target.value))),
           }),
-          track.takes.length > 1 &&
+          versions(track).length > 1 &&
             h(
               'select',
               { 'aria-label': 'Take', onchange: (e) => update(track, (t) => (t.activeTakeId = e.target.value)) },
-              track.takes.map((k, i) =>
-                h(
-                  'option',
-                  { value: k.id, selected: k.id === track.activeTakeId },
-                  `Take ${i + 1}${k.clips.some((c) => c.take) ? ' (punch-in)' : ''}`,
-                ),
+              versions(track).map((k, i) =>
+                h('option', { value: k.id, selected: k.id === track.activeTakeId }, `Take ${i + 1}`),
               ),
             ),
-          h('span.take-status', info ? statusText(info) : 'Empty'),
+          h('span.take-status', statusText(track)),
           active && h('button.small', { title: 'Delete this take', onclick: () => deleteTake(track) }, 'Delete take'),
           h('button.small.danger', { title: 'Delete track', onclick: () => deleteTrack(track) }, '×'),
         )
@@ -575,11 +540,18 @@ export async function projectView(root, projectId) {
     )
   }
 
-  function statusText(info) {
-    if (info.status === 'ready')
-      return `${formatTime(info.duration)}${info.videoSync === 'estimated' ? ' (video sync estimated)' : ''}`
-    if (info.status === 'error') return `Problem: ${info.error}`
-    return info.status === 'uploading' ? 'Uploading…' : 'Converting…'
+  // One line for the whole take, whose pieces can come from several recordings.
+  function statusText(track) {
+    const take = activeTake(track)
+    if (!take) return 'Empty'
+    const sources = [...new Set(take.clips.map((c) => sourceTake(track, take, c)))].filter(Boolean)
+    const broken = sources.find((k) => k.info?.status === 'error')
+    if (broken) return `Problem: ${broken.info.error}`
+    if (sources.some((k) => k.info?.status === 'uploading')) return 'Uploading…'
+    if (sources.some((k) => k.info?.status !== 'ready')) return 'Converting…'
+    const length = pieces(track).reduce((sum, p) => sum + clipLength(p.clip, p.duration), 0)
+    const estimated = sources.some((k) => k.info.videoSync === 'estimated')
+    return `${formatTime(length)}${estimated ? ' (video sync estimated)' : ''}`
   }
 
   // Takes are placed in seconds, so they stay put when the tempo changes; say so before changing it.
@@ -677,11 +649,7 @@ export async function projectView(root, projectId) {
           'div.side',
           preview,
           h('div.meter', meter),
-          h(
-            'div.transport',
-            h('div.time', clock, where),
-            h('div.buttons', startButton, playButton, punchButton, recordButton),
-          ),
+          h('div.transport', h('div.time', clock, where), h('div.buttons', startButton, playButton, recordButton)),
         ),
         deviceList,
       ),
