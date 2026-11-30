@@ -11,6 +11,9 @@ const PATHS = {
   // Four beats, the first one accented: a bar of clicks before recording.
   countIn:
     '<rect x="3.5" y="5" width="3" height="14" rx="1" fill="currentColor"/><rect x="9" y="10" width="3" height="9" rx="1" fill="currentColor"/><rect x="14.5" y="10" width="3" height="9" rx="1" fill="currentColor"/><rect x="20" y="10" width="3" height="9" rx="1" fill="currentColor" transform="translate(-1 0)"/>',
+  // An arrow leaving a tray.
+  export:
+    '<path d="M12 3.5v11M7.5 8 12 3.5 16.5 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 13.5v5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   settings:
     '<circle cx="12" cy="12" r="6.2" fill="none" stroke="currentColor" stroke-width="3.6" stroke-dasharray="3.1 1.76"/><circle cx="12" cy="12" r="4.4" fill="none" stroke="currentColor" stroke-width="1.8"/>',
 }

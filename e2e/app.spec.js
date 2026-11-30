@@ -134,7 +134,7 @@ test('export the split-screen video and the audio', async ({ page, request }) =>
   await page.goto(`/#/project/${projectId}`)
   await expect(page.locator('.grid .tile')).toHaveCount(2)
 
-  await page.getByRole('button', { name: 'Export…' }).click()
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
   await page.getByRole('button', { name: 'Export video (MP4)' }).click()
   const status = page.locator('.export-status')
   await expect(status).toContainText('Done:', { timeout: 120_000 })

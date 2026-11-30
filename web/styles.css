@@ -468,11 +468,22 @@ button.on:not(.record):not(.toggle) {
   color: #f3a395;
 }
 
+.export-menu {
+  position: relative;
+  align-self: flex-end;
+}
+
 .export {
-  margin-top: 24px;
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
   padding: 16px;
   background: var(--panel);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
 }
 
 .export h2 {
@@ -727,4 +738,16 @@ details.more summary {
   display: inline-flex;
   align-items: center;
   padding: 8px 10px;
+}
+
+.export .export-options label {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.95rem;
+  color: var(--text);
+}
+
+.export button {
+  white-space: nowrap;
 }

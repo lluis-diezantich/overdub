@@ -69,19 +69,23 @@ export async function projectView(root, projectId) {
   const tracksEl = h('div.heads')
   const exportPanel = new ExportPanel(projectId, () => state.data)
   exportPanel.el.hidden = true
-  const exportButton = h(
-    'button',
-    {
-      'aria-expanded': 'false',
-      onclick: () => {
-        exportPanel.el.hidden = !exportPanel.el.hidden
-        exportButton.setAttribute('aria-expanded', String(!exportPanel.el.hidden))
-        exportButton.classList.toggle('on', !exportPanel.el.hidden)
-        if (!exportPanel.el.hidden) exportPanel.el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-      },
-    },
-    'Export…',
-  )
+  const showExport = (open) => {
+    exportPanel.el.hidden = !open
+    exportButton.setAttribute('aria-expanded', String(open))
+    exportButton.classList.toggle('on', open)
+  }
+  const exportButton = h('button.icon-button', {
+    'aria-expanded': 'false',
+    onclick: () => showExport(exportPanel.el.hidden),
+  })
+  setIcon(exportButton, 'export', 'Export')
+  // Next to Settings, opening below it; kept across re-renders of the settings row so an export in
+  // progress keeps showing.
+  const exportMenu = h('div.export-menu', exportButton, exportPanel.el)
+  const closeExport = (e) => {
+    if (!exportPanel.el.hidden && !exportMenu.contains(e.target)) showExport(false)
+  }
+  document.addEventListener('pointerdown', closeExport)
   const loopButton = h(
     'button',
     {
@@ -543,6 +547,7 @@ export async function projectView(root, projectId) {
           ),
         ),
       ),
+      exportMenu,
     )
     if (document.activeElement !== title) title.value = p.name
   }
@@ -753,7 +758,6 @@ export async function projectView(root, projectId) {
       h(
         'div.timeline-tools',
         h('button', { onclick: () => addTrack() }, '+ Add track'),
-        exportButton,
         h(
           'label.button',
           'Import audio…',
@@ -786,7 +790,6 @@ export async function projectView(root, projectId) {
         tracksEl,
         timeline.el,
       ),
-      exportPanel.el,
     ),
   )
   render()
@@ -802,6 +805,7 @@ export async function projectView(root, projectId) {
 
   return () => {
     document.removeEventListener('keydown', onKey)
+    document.removeEventListener('pointerdown', closeExport)
     watching.clear()
     cancelAnimationFrame(frame)
     player.stop()
