@@ -151,7 +151,7 @@ def test_video_export_places_each_tile_in_time(store: Store) -> None:
     project.write(data)
     assert project.take(left)['videoSync'] == project.take(right)['videoSync'] == 'matched'
 
-    job = Job('j', 'export', project.id, 'video', {'format': 'video', 'border': True})
+    job = Job('j', 'export', project.id, 'video', {'format': 'video'})
     result = export_runner(store)(job)
 
     out = project.exports_dir / result['file']
@@ -271,7 +271,7 @@ def test_each_track_exports_on_its_own_with_its_own_sound(store: Store) -> None:
     data['tracks'][0]['takes'][0]['clips'] = [{'start': 2.0, 'offset': 0.5, 'length': 3.0}]
     project.write(data)
 
-    job = Job('j', 'export', project.id, 'tracks', {'format': 'tracks'})
+    job = Job('j', 'export', project.id, 'video-separate', {'format': 'video', 'separate': True})
     result = export_runner(store)(job)
 
     names = [f['file'] for f in result['files']]
@@ -297,3 +297,27 @@ def test_each_track_exports_on_its_own_with_its_own_sound(store: Store) -> None:
     assert int(np.argmax(brightness(bass, '1920:1080:0:0'))) == 75
     assert int(np.argmax(brightness(voice, '1920:1080:0:0'))) == 60
     assert job.progress > 0.9
+
+
+def test_each_track_exports_as_its_own_wav(store: Store) -> None:
+    project = project_with(
+        store, track(0, name='Bass'), track(1, name='Keys'), track(2, name='Off', muted=True)
+    )
+    ones = np.full(SR, 0.5, np.float32)
+    audio_take(store, project, track(0)['id'], ones, {'start': 1.0, 'offset': 0.0, 'length': None})
+    audio_take(store, project, track(1)['id'], -ones, {'start': 0.0, 'offset': 0.0, 'length': None})
+    audio_take(store, project, track(2)['id'], ones, {'start': 0.0, 'offset': 0.0, 'length': None})
+
+    job = Job('j', 'export', project.id, 'audio-separate', {'format': 'audio', 'separate': True})
+    result = export_runner(store)(job)
+
+    names = [f['file'] for f in result['files']]
+    assert [n.rsplit(' - ', 1)[1] for n in names] == ['Bass.wav', 'Keys.wav']
+    bass, keys = (decode(project.exports_dir / n, channels=2) for n in names)
+    f = FADE_SAMPLES
+    # Both as long as the project (2 s), each with only its own sound where it is on the timeline.
+    assert bass.shape == keys.shape == (2 * SR, 2)
+    assert np.all(bass[:SR] == 0)
+    assert np.allclose(bass[SR + f : -f], 0.5)
+    assert np.allclose(keys[f : SR - f], -0.5)
+    assert np.all(keys[SR:] == 0)

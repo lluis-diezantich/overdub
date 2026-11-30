@@ -304,9 +304,10 @@ class Handler(BaseHTTPRequestHandler):
         store = self.server.store
         project = store.project(pid)
         kind = body.get('kind')
-        if kind not in ('video', 'audio', 'tracks'):
-            raise InvalidInput('export kind must be video, audio or tracks')
-        params: dict[str, Any] = {'format': kind, 'border': boolean(body.get('border', False), 'border')}
+        if kind not in ('video', 'audio'):
+            raise InvalidInput('export kind must be video or audio')
+        separate = boolean(body.get('separate', False), 'separate tracks')
+        params: dict[str, Any] = {'format': kind, 'separate': separate}
         labels = obj(body.get('labels', {}), 'labels')
         if labels:
             # The page draws the track-name labels, so the export doesn't depend on ffmpeg's font support.
@@ -324,7 +325,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise InvalidInput('labels must be PNG images')
                 (folder / f'{track_id}.png').write_bytes(png)
             params['labelsDir'] = str(folder)
-        job = self.server.jobs.submit('export', project.id, kind, **params)
+        job = self.server.jobs.submit(
+            'export', project.id, f'{kind}-separate' if separate else kind, **params
+        )
         return job.public()
 
     def _calibrate(self, query: Query) -> dict[str, Any]:

@@ -117,3 +117,7 @@ The page keeps a set of selected tracks and a list of selected pieces (by what t
 ## D29 — Export each track as its own video (2026-11-30, accepted)
 
 "Export each track" makes one 1080p MP4 per track that would be in the grid (audible, with video): the track's pieces full frame, cropped to fill, with only that track's audio at its volume. Every file is as long as the whole project and keeps each piece where it is on the timeline, so the files line up when placed side by side in a video editor. They're named after the project, the export time and the track. Tracks without video are skipped; their sound is in the audio export.
+
+## D30 — Two export buttons and a "Separate tracks" box (2026-11-30, accepted, simplifies D29)
+
+The export panel has **Export video** and **Export audio**, and a **Separate tracks** box. Together: one split-screen MP4, or one WAV of the mix. Separate: one full-frame MP4 per track with video (D29), or one WAV per audible track, each with only its own sound and as long as the project, for mixing or editing elsewhere. The split-screen video always has the thin border between tiles (a single tile fills the frame), so the Border option is gone. Track names apply to both kinds of video.

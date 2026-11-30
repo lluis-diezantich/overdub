@@ -222,11 +222,12 @@ def test_project_length_uses_active_takes(client: Client, project: dict[str, Any
 
 def test_export_job_progress(client: Client, project: dict[str, Any], jobs: Jobs, ran: list[Job]) -> None:
     pid = project['id']
-    code, job = client.json('POST', f'/api/projects/{pid}/export', {'kind': 'video', 'border': True})
+    code, job = client.json('POST', f'/api/projects/{pid}/export', {'kind': 'video', 'separate': True})
     assert code == 202
     assert job['state'] == 'queued'
     jobs.run_next(timeout=1)
-    assert ran[0].params == {'format': 'video', 'border': True}
+    assert ran[0].params == {'format': 'video', 'separate': True}
+    assert ran[0].target == 'video-separate'
     code, job = client.json('GET', f'/api/projects/{pid}/export/{job["id"]}')
     assert (code, job['state'], job['progress']) == (200, 'done', 1.0)
     assert client.json('POST', f'/api/projects/{pid}/export', {'kind': 'gif'})[0] == 400

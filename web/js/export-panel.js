@@ -27,26 +27,30 @@ export class ExportPanel {
   constructor(projectId, project) {
     this.projectId = projectId
     this.project = project
-    this.border = h('input', { type: 'checkbox' })
+    this.separate = h('input', { type: 'checkbox' })
     this.labels = h('input', { type: 'checkbox', checked: true })
-    this.videoButton = h('button', { onclick: () => this.start('video') }, 'Export video (MP4)')
-    this.audioButton = h('button', { onclick: () => this.start('audio') }, 'Export audio (WAV)')
-    this.tracksButton = h(
-      'button',
-      {
-        onclick: () => this.start('tracks'),
-        title: 'One full-frame video per track, each with only its own sound, all as long as the project',
-      },
-      'Export each track (MP4s)',
-    )
+    this.videoButton = h('button', { onclick: () => this.start('video') }, 'Export video')
+    this.audioButton = h('button', { onclick: () => this.start('audio') }, 'Export audio')
     this.bar = h('div.progress-fill')
     this.status = h('p.export-status')
     this.files = h('ul.exports')
     this.el = h(
       'section.export',
       h('h2', 'Export'),
-      h('div.export-options', h('label', this.labels, ' Track names'), h('label', this.border, ' Border')),
-      h('div.buttons', this.videoButton, this.tracksButton, this.audioButton),
+      h(
+        'div.export-options',
+        h(
+          'label',
+          {
+            title:
+              'One file per track, each with only its own sound and as long as the project, instead of everything together',
+          },
+          this.separate,
+          ' Separate tracks',
+        ),
+        h('label', { title: 'Show each track’s name on its video' }, this.labels, ' Track names'),
+      ),
+      h('div.buttons', this.videoButton, this.audioButton),
       h('div.progress', this.bar),
       this.status,
       this.files,
@@ -63,15 +67,14 @@ export class ExportPanel {
 
   busy(on) {
     this.videoButton.disabled = on
-    this.tracksButton.disabled = on
     this.audioButton.disabled = on
     this.el.classList.toggle('working', on)
   }
 
   async start(kind) {
     const project = this.project()
-    const body = { kind, border: this.border.checked }
-    if (kind !== 'audio' && this.labels.checked) {
+    const body = { kind, separate: this.separate.checked }
+    if (kind === 'video' && this.labels.checked) {
       body.labels = Object.fromEntries(gridTracks(project.tracks).map((t) => [t.id, labelImage(t.name)]))
     }
     this.busy(true)

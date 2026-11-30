@@ -160,7 +160,7 @@ def segment_filter(part: Part, size: tuple[int, int], lead: float, hold: float, 
 
 
 def video_command(
-    tiles: list[Tile], length: float, audio: Path, out: Path, border: bool, labels: dict[str, Path]
+    tiles: list[Tile], length: float, audio: Path, out: Path, labels: dict[str, Path]
 ) -> list[str]:
     """ffmpeg command for the grid video: every tile cropped to fill, dimmed outside its pieces.
 
@@ -169,6 +169,8 @@ def video_command(
     """
     cols, rows = grid_layout(len(tiles))
     tile_w, tile_h = WIDTH // cols, HEIGHT // rows
+    # Several tiles are always separated by a thin border; a single tile fills the frame.
+    border = len(tiles) > 1
     pad = BORDER if border else 0
     size = ((tile_w - 2 * pad) // 2 * 2, (tile_h - 2 * pad) // 2 * 2)
     inputs: list[str] = []
@@ -254,8 +256,10 @@ def run_export(project: Project, job: Job, labels_dir: Path | None) -> dict[str,
     length = len(audio) / SR
     job.report(0.1)
     fmt = job.params['format']
-    if fmt == 'tracks':
-        return export_tracks(project, job, parts, length, labels_dir)
+    if job.params.get('separate'):
+        if fmt == 'video':
+            return export_tracks(project, job, parts, length, labels_dir)
+        return export_audio_tracks(project, job, parts, length)
     name = file_name(project.read()['name'], 'mp4' if fmt == 'video' else 'wav')
     out = project.exports_dir / name
     project.exports_dir.mkdir(exist_ok=True)
@@ -274,7 +278,7 @@ def run_export(project: Project, job: Job, labels_dir: Path | None) -> dict[str,
                 labels = {t.track_id: labels_dir / f'{t.track_id}.png' for t in tiles}
                 labels = {k: v for k, v in labels.items() if v.is_file()}
             try:
-                cmd = video_command(tiles, length, mix_file, tmp, job.params.get('border', False), labels)
+                cmd = video_command(tiles, length, mix_file, tmp, labels)
                 run_with_progress(cmd, length, job, 0.1, 0.9)
             finally:
                 mix_file.unlink(missing_ok=True)
@@ -309,7 +313,7 @@ def export_tracks(
         labels = {tile.track_id: label} if label and label.is_file() else {}
         try:
             write_wav(audio_file, mix(own, length=length))
-            cmd = video_command([tile], length, audio_file, tmp, False, labels)
+            cmd = video_command([tile], length, audio_file, tmp, labels)
             run_with_progress(cmd, length, job, 0.1 + 0.9 * i / len(tiles), 0.9 / len(tiles))
             tmp.replace(project.exports_dir / name)
         finally:
@@ -317,3 +321,26 @@ def export_tracks(
             audio_file.unlink(missing_ok=True)
         files.append({'file': name, 'url': f'/api/projects/{project.id}/exports/{name}'})
     return {'files': files, 'length': round(length, 3)}
+
+
+def export_audio_tracks(project: Project, job: Job, parts: list[Part], length: float) -> dict[str, Any]:
+    """One WAV per audible track, each with only that track's sound and as long as the whole project."""
+    now = datetime.now()
+    project_name = project.read()['name']
+    track_ids = list(dict.fromkeys(p.track_id for p in parts))
+    files = []
+    clipped = False
+    for i, track_id in enumerate(track_ids):
+        own = [p for p in parts if p.track_id == track_id]
+        audio = mix(own, length=length)
+        clipped = clipped or bool(len(audio) and np.abs(audio).max() > 1.0)
+        name = file_name(project_name, 'wav', now, own[0].name)
+        tmp = project.exports_dir / f'.{name}.tmp.wav'
+        try:
+            write_wav(tmp, audio)
+            tmp.replace(project.exports_dir / name)
+        finally:
+            tmp.unlink(missing_ok=True)
+        files.append({'file': name, 'url': f'/api/projects/{project.id}/exports/{name}'})
+        job.report(0.1 + 0.9 * (i + 1) / len(track_ids))
+    return {'files': files, 'length': round(length, 3), 'clipped': clipped}

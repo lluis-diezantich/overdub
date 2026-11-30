@@ -137,7 +137,7 @@ test('export the split-screen video and the audio', async ({ page, request }) =>
   await expect(page.locator('.grid .tile')).toHaveCount(2)
 
   await page.getByRole('button', { name: 'Export', exact: true }).click()
-  await page.getByRole('button', { name: 'Export video (MP4)' }).click()
+  await page.getByRole('button', { name: 'Export video' }).click()
   const status = page.locator('.export-status')
   await expect(status).toContainText('Done:', { timeout: 120_000 })
   const href = await status.getByRole('link').getAttribute('href')
@@ -145,15 +145,19 @@ test('export the split-screen video and the audio', async ({ page, request }) =>
   expect(video.status()).toBe(200)
   expect(video.headers()['content-type']).toBe('video/mp4')
 
-  await page.getByRole('button', { name: 'Export audio (WAV)' }).click()
+  await page.getByRole('button', { name: 'Export audio' }).click()
   await expect(status).toContainText(/Done: .*\.wav/, { timeout: 60_000 })
   await expect(page.locator('.exports li')).toHaveCount(2)
 
-  await page.getByRole('button', { name: 'Export each track (MP4s)' }).click()
-  await expect(status.getByRole('link')).toHaveCount(2, { timeout: 180_000 })
-  await expect(status).toContainText('- Part 1.mp4')
-  await expect(status).toContainText('- Part 2.mp4')
-  await expect(page.locator('.exports li')).toHaveCount(4)
+  // Separate tracks: one file per track.
+  await page.getByLabel('Separate tracks').check()
+  await page.getByRole('button', { name: 'Export audio' }).click()
+  await expect(status.getByRole('link')).toHaveCount(2, { timeout: 60_000 })
+  await expect(status).toContainText('- Part 1.wav')
+  await page.getByRole('button', { name: 'Export video' }).click()
+  await expect(status).toContainText('- Part 2.mp4', { timeout: 180_000 })
+  await expect(status.getByRole('link')).toHaveCount(2)
+  await expect(page.locator('.exports li')).toHaveCount(6)
 })
 
 test('import an audio file as a new track, and undo it', async ({ page }) => {
