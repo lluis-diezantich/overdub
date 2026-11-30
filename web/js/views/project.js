@@ -489,8 +489,8 @@ export async function projectView(root, projectId) {
           preview,
           h('div.meter', meter),
           h('div.transport', h('div.time', clock, where), h('div.buttons', startButton, playButton, recordButton)),
-          deviceList,
         ),
+        deviceList,
       ),
       h(
         'div.timeline-tools',
