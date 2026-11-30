@@ -12,7 +12,8 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from .jobs import Jobs
-from .store import Conflict, InvalidInput, NotFound, Store, boolean, check_id, number, obj, text
+from .media import SR, decode, detect_clicks
+from .store import Conflict, InvalidInput, NotFound, Store, boolean, check_id, new_id, number, obj, text
 
 log = logging.getLogger(__name__)
 
@@ -159,6 +160,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(201, self._import(pid, query))
             case ['api', 'projects', pid, 'export']:
                 self._json(202, self._export(pid, obj(self._json_body(), 'export')))
+            case ['api', 'calibrate']:
+                self._json(200, self._calibrate(query))
             case _:
                 return False
         return True
@@ -199,6 +202,7 @@ class Handler(BaseHTTPRequestHandler):
         record_start = number(body.get('recordStart'), 'recording start', -60, 6 * 3600)
         record_from = number(body.get('recordFrom'), 'recording position', 0, 6 * 3600)
         has_video = boolean(body.get('hasVideo'), 'has video')
+        media_start = number(body.get('mediaStart', 0), 'camera start', -60, 60)
         if record_from < record_start:
             raise InvalidInput('recording position is before the recording start')
         project = store.project(pid)
@@ -213,6 +217,7 @@ class Handler(BaseHTTPRequestHandler):
             'duration': None,
             'latency': latency,
             'recordStart': record_start,
+            'mediaStart': media_start,
             'uploaded': [],
             'error': None,
         }
@@ -284,6 +289,26 @@ class Handler(BaseHTTPRequestHandler):
         }
         job = self.server.jobs.submit('export', project.id, kind, **params)
         return job.public()
+
+    def _calibrate(self, query: Query) -> dict[str, Any]:
+        """Measure the delay in a recording of played clicks. `times` are when each click was played,
+        in seconds from the start of the recording."""
+        try:
+            times = [float(t) for t in query.get('times', [''])[0].split(',')]
+        except ValueError:
+            raise InvalidInput('times must be numbers') from None
+        if not 1 <= len(times) <= 200 or not all(0 <= t <= 120 for t in times):
+            raise InvalidInput('between 1 and 200 click times, within 2 minutes')
+        if self.headers.get('Content-Type', '').split(';')[0].strip() != 'audio/wav':
+            raise HttpError(415, 'the recording must be a WAV file')
+        tmp_dir = self.server.store.root / 'tmp'
+        tmp_dir.mkdir(exist_ok=True)
+        path = tmp_dir / f'calibration-{new_id()}.wav'
+        try:
+            self._save_body(path, 100 * 1024 * 1024)
+            return detect_clicks(decode(path), SR, times)
+        finally:
+            path.unlink(missing_ok=True)
 
     def _settings(self, body: dict[str, Any]) -> dict[str, Any]:
         latency = body.get('latency')

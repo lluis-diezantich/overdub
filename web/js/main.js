@@ -1,4 +1,28 @@
-const app = document.getElementById('app')
-const res = await fetch('/api/projects')
-const projects = await res.json()
-app.textContent = `${projects.length} project(s). The recorder interface is not built yet.`
+import { api } from './api.js'
+import { h } from './dom.js'
+import { calibrateView } from './views/calibrate.js'
+import { projectView } from './views/project.js'
+import { projectsView } from './views/projects.js'
+
+const root = document.getElementById('app')
+let cleanup = null
+
+async function route() {
+  await cleanup?.()
+  cleanup = null
+  const [, page, id] = location.hash.split('/')
+  try {
+    if (page === 'project' && id) cleanup = await projectView(root, id)
+    else if (page === 'calibrate') cleanup = await calibrateView(root)
+    else cleanup = await projectsView(root)
+  } catch (e) {
+    root.replaceChildren(
+      h('section', h('h1', 'Something went wrong'), h('p', e.message), h('a', { href: '#/' }, 'Back')),
+    )
+  }
+}
+
+const status = await api.status()
+if (!status.ffmpeg) document.body.prepend(h('p.banner', status.message))
+window.addEventListener('hashchange', route)
+route()

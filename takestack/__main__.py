@@ -6,9 +6,9 @@ import sys
 from pathlib import Path
 
 from .jobs import Job, JobFailed, Jobs
-from .media import ffmpeg_status
+from .media import convert_runner, ffmpeg_status
 from .server import App
-from .store import Store
+from .store import NotFound, Store
 
 DEFAULT_DATA = Path(__file__).resolve().parent.parent / 'data'
 
@@ -38,7 +38,15 @@ def main() -> None:
         sys.exit(1)
 
     store = Store(args.data)
-    jobs = Jobs({'convert': not_built_yet, 'export': not_built_yet})
+    jobs = Jobs({'convert': convert_runner(store), 'export': not_built_yet})
+    # Conversions interrupted by a restart are started again.
+    for project in store.projects():
+        for take_id in project.take_ids():
+            try:
+                if project.take(take_id).get('status') == 'processing':
+                    jobs.submit('convert', project.id, take_id)
+            except NotFound:
+                pass
     jobs.start()
 
     app = App((args.host, args.port), store, jobs, status=lambda: status)

@@ -13,5 +13,6 @@ export default [
     },
   },
   { files: ['web/**/*.js'], languageOptions: { globals: globals.browser } },
+  { files: ['web/js/*-worklet.js'], languageOptions: { globals: globals.audioWorklet } },
   { files: ['web/**/*.test.js', 'e2e/**/*.{js,mjs}', '*.config.js'], languageOptions: { globals: globals.node } },
 ]

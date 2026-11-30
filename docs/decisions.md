@@ -37,3 +37,23 @@ Each save sends the revision it was based on; the server refuses an out-of-date 
 ## D9 — The project fine-tune applies to new takes only (2026-11-30, accepted)
 
 The per-project latency fine-tune is added to the calibrated latency when a take is recorded, like the calibration itself. Takes already recorded keep their position and can be moved by hand (Alt-drag for free positioning).
+
+## D10 — Take audio comes from an AudioWorklet, not MediaRecorder (2026-11-30, accepted)
+
+The microphone is captured sample by sample in an `AudioWorklet` on the same `AudioContext` that plays the other tracks and the click, so the app knows which playback sample each recorded sample lines up with. `MediaRecorder`'s start time can be off by tens of milliseconds (67 ms in the first Chrome test), far more than the 10 ms target. `MediaRecorder` still records camera + microphone, for the video.
+
+## D11 — Video is lined up by matching its audio to the captured audio (2026-11-30, accepted)
+
+The server finds where the captured audio sits inside the camera file's own audio by cross-correlation (both come from the same microphone, so even background noise matches), then makes the playback copy start at exactly the first captured sample. If the match is weak or ambiguous (e.g. a steady tone that matches one period away as well), it falls back to the page's clock estimate and marks the take "video sync estimated".
+
+## D12 — 480p, 30 fps H.264 playback copies (2026-11-30, accepted)
+
+Each take gets a `video.mp4` at 480p, constant 30 fps, a keyframe every second and `faststart`, so up to 8 can play at once and seeking is quick in both browsers. Export will read the original recording, with the same time shift, for full quality.
+
+## D13 — Calibration measures click onsets on the server (2026-11-30, accepted)
+
+The page plays 16 short 2 kHz bursts at uneven gaps (so an echo or a steady rhythm can't be mistaken for the next one) and captures them with the same worklet as recordings. The server finds where each burst starts with a threshold set from its peak and the noise before it, drops clicks more than 3 ms from the median, and reports the mean delay and spread. Detection lives in Python so it can be tested with synthetic recordings.
+
+## D14 — Audio devices are checked by name (2026-11-30, accepted)
+
+Browsers don't say what kind of device is in use, only its name, so the app checks names: Bluetooth, USB and headset devices block recording; names it doesn't recognise (like the browsers' fake test devices) only show a warning. Firefox doesn't name the output device without asking the user to pick one, so it always shows a reminder to use wired headphones.

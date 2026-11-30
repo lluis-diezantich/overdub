@@ -1,3 +1,45 @@
 # takestack
 
-Work in progress.
+A local app for recording music in layers with video: record a part, record the next one while hearing the first in headphones, and (soon) export a split-screen video of all the takes.
+
+Runs on a Mac laptop in Chrome or Firefox, using the built-in camera, built-in microphone and wired headphones. Everything stays on your computer.
+
+**Status:** early. Projects, recording a take with video, conversion and delay calibration work. Playback, the timeline, export and import are still to come.
+
+## Setup
+
+1. Install [uv](https://docs.astral.sh/uv/) and ffmpeg: `brew install uv ffmpeg`
+2. Start the app: `uv run takestack`
+3. Open <http://localhost:8000> (it has to be `localhost`: browsers only allow the camera and microphone there).
+
+Projects are saved in `data/` next to the code. Use `--data <folder>` to keep them elsewhere and `--port` to change the port.
+
+## Using it
+
+1. **Calibrate first.** Open **Calibrate delay**, plug in wired headphones, hold one next to the microphone and press **Start**. This measures how late the laptop records what it plays, and every new take is shifted by that amount.
+2. Create a project, set the tempo and the click.
+3. Press **Record** (or **R**). With count-in on, you get one bar of clicks first. Press **Stop** (or **Space**) when done.
+
+Bluetooth headphones, USB audio devices and external cameras aren't supported: they add delay or run on their own clock.
+
+## Project layout
+
+```
+takestack/      Python server: storage, API, background jobs, ffmpeg conversion, calibration
+web/            The page: plain HTML, CSS and JavaScript modules, no build step
+tests/          pytest tests for the server
+e2e/            Playwright tests (Chrome and Firefox, fake camera and microphone)
+docs/           decisions.md (why things are the way they are), manual-tests.md (timing checks)
+```
+
+## Development
+
+```
+uv run pytest                 # Python tests
+uv run ruff check . && uv run ruff format --check .
+npm ci                        # once: development tools for the web code
+npm test                      # JavaScript unit tests
+npm run lint && npm run format:check
+npx playwright install chromium firefox   # once
+npm run test:e2e              # browser tests
+```
