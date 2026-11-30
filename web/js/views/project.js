@@ -34,12 +34,27 @@ export async function projectView(root, projectId) {
   const preview = h('video.preview', { muted: true, autoplay: true, playsInline: true })
   const meter = h('div.meter-fill')
   const deviceList = h('ul.devices')
-  const recordButton = h('button.big.record', { onclick: () => toggleRecording(), disabled: true }, 'Record')
+  const recordButton = h('button.record', { onclick: () => toggleRecording(), disabled: true }, 'Record')
   const clock = h('span.clock', '0:00')
   const where = h('span.where')
-  const playButton = h('button.big', { onclick: () => togglePlay() }, 'Play')
+  const playButton = h('button', { onclick: () => togglePlay() }, 'Play')
   const startButton = h('button', { onclick: () => toStart(), title: 'Back to the start (Enter)' }, '⏮ Start')
   const tracksEl = h('div.heads')
+  const exportPanel = new ExportPanel(projectId, () => state.data)
+  exportPanel.el.hidden = true
+  const exportButton = h(
+    'button',
+    {
+      'aria-expanded': 'false',
+      onclick: () => {
+        exportPanel.el.hidden = !exportPanel.el.hidden
+        exportButton.setAttribute('aria-expanded', String(!exportPanel.el.hidden))
+        exportButton.classList.toggle('on', !exportPanel.el.hidden)
+        if (!exportPanel.el.hidden) exportPanel.el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      },
+    },
+    'Export…',
+  )
   const undoButton = h('button', { onclick: () => step('undo'), title: 'Undo (⌘Z)' }, 'Undo')
   const redoButton = h('button', { onclick: () => step('redo'), title: 'Redo (⇧⌘Z)' }, 'Redo')
   const timeline = new TimelineView({
@@ -471,18 +486,16 @@ export async function projectView(root, projectId) {
         grid.el,
         h(
           'div.side',
-          h('div.camera', preview, h('div.meter', meter), deviceList),
-          h(
-            'div.transport',
-            h('div.time', clock, where),
-            h('div.buttons', startButton, playButton, recordButton),
-            h('p.hint', 'Space play/pause · R record · Enter back to start'),
-          ),
+          preview,
+          h('div.meter', meter),
+          h('div.transport', h('div.time', clock, where), h('div.buttons', startButton, playButton, recordButton)),
+          deviceList,
         ),
       ),
       h(
         'div.timeline-tools',
         h('button', { onclick: () => addTrack() }, '+ Add track'),
+        exportButton,
         h(
           'label.button',
           'Import audio…',
@@ -515,7 +528,7 @@ export async function projectView(root, projectId) {
         tracksEl,
         timeline.el,
       ),
-      new ExportPanel(projectId, () => state.data).el,
+      exportPanel.el,
     ),
   )
   render()
