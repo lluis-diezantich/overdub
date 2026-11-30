@@ -1,6 +1,7 @@
 import { readdirSync, statSync } from 'node:fs'
 import { test, expect } from '@playwright/test'
 import { backingTrack, projectWithTakes } from './fixtures.mjs'
+import { drag, openTimeline, saving, server, shiftClick } from './helpers.mjs'
 
 test('record a take and see it converted', async ({ page }) => {
   page.on('pageerror', (e) => console.log('page error:', e.message))
@@ -90,48 +91,32 @@ test('recording a new track plays the earlier one alongside', async ({ page, req
 
 test('move and trim takes on the timeline, with undo and redo', async ({ page, request }) => {
   const projectId = await projectWithTakes(request, 1)
-  const clip = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks[0].takes[0]?.clips[0]
-  await page.goto(`/#/project/${projectId}`)
-  const canvas = page.locator('.lanes canvas')
-  await expect(page.locator('.track')).toHaveAttribute('data-state', 'ready')
-  // The device warnings appear once the camera is open and move the timeline down: wait for them.
-  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
-  await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  const box = await canvas.boundingBox()
-  const lane = box.y + 28 + 38
-  const drag = async (from, to) => {
-    await page.mouse.move(box.x + from, lane)
-    await page.mouse.down()
-    await page.mouse.move(box.x + to, lane, { steps: 5 })
-    await page.mouse.up()
-  }
+  const clip = async () => (await server(request, projectId).clips())?.[0]
+  const { x, lane, ruler } = await openTimeline(page, projectId)
 
-  // 40 px per second; at 100 BPM a beat is 0.6 s. Moving by 2 s snaps to 1.8 s.
-  await drag(120, 200)
-  await expect.poll(clip).toMatchObject({ start: 1.8, offset: 0, length: null })
+  // At 100 BPM a beat is 0.6 s. Moving by 2 s snaps to 1.8 s.
+  await saving(page, () => drag(page, x(3), x(5), lane()))
+  expect(await clip()).toMatchObject({ start: 1.8, offset: 0, length: null })
 
-  // The end is at 7.8 s (312 px). Pulling it back 1 s snaps the end to 6.6 s.
-  await drag(311, 271)
-  await expect.poll(clip).toMatchObject({ start: 1.8, length: 4.8 })
+  // The end is at 7.8 s. Pulling it back 1 s snaps the end to 6.6 s.
+  await saving(page, () => drag(page, x(7.78), x(6.78), lane()))
+  expect(await clip()).toMatchObject({ start: 1.8, length: 4.8 })
 
-  await page.keyboard.press('ControlOrMeta+z')
-  await expect.poll(clip).toMatchObject({ start: 1.8, length: null })
-  const redone = page.waitForResponse((r) => r.request().method() === 'PUT')
-  await page.keyboard.press('ControlOrMeta+Shift+z')
-  await redone
-  await expect.poll(clip).toMatchObject({ length: 4.8 })
-  // Wait until the page itself shows the redone (trimmed, 4.8 s) take before picking it.
+  await saving(page, () => page.keyboard.press('ControlOrMeta+z'))
+  expect(await clip()).toMatchObject({ start: 1.8, length: null })
+  await saving(page, () => page.keyboard.press('ControlOrMeta+Shift+z'))
+  expect(await clip()).toMatchObject({ length: 4.8 })
+  // The page shows the redone (trimmed, 4.8 s) take.
   await expect(page.locator('.track')).toHaveAttribute('title', /^0:05/)
 
-  await page.mouse.click(box.x + 150, lane)
-  await page.keyboard.press('Delete')
+  await page.mouse.click(x(3.75), lane())
+  await saving(page, () => page.keyboard.press('Delete'))
   await expect(page.locator('.track')).toHaveAttribute('data-state', 'empty')
-  await page.keyboard.press('ControlOrMeta+z')
-  // The trimmed take is 4.8 s long.
+  await saving(page, () => page.keyboard.press('ControlOrMeta+z'))
   await expect(page.locator('.track')).toHaveAttribute('title', /^0:05/)
 
   // Clicking the ruler moves the playhead.
-  await page.mouse.click(box.x + 200, box.y + 10)
+  await page.mouse.click(x(5), ruler)
   await expect(page.locator('.clock')).toHaveText('0:05')
 })
 
@@ -189,204 +174,136 @@ test('import an audio file as a new track, and undo it', async ({ page }) => {
 
 test('split a take, delete and join pieces, and loop playback', async ({ page, request }) => {
   const projectId = await projectWithTakes(request, 1)
-  const clips = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks[0].takes[0].clips
-  await page.goto(`/#/project/${projectId}`)
-  await expect(page.locator('.track')).toHaveAttribute('data-state', 'ready')
-  // The device warnings appear once the camera is open and move the timeline down: wait for them.
-  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
-  const canvas = page.locator('.lanes canvas')
-  await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  const box = await canvas.boundingBox()
-  const lane = box.y + 28 + 38
-  // Pick a menu item and wait until the page has the saved project back.
-  const menu = async (x, item) => {
-    await page.mouse.click(box.x + x, lane, { button: 'right' })
-    const saved = page.waitForResponse((r) => r.request().method() === 'PUT')
-    await page.getByRole('menuitem', { name: item }).click()
-    await saved
+  const clips = () => server(request, projectId).clips()
+  const { canvas, x, lane, ruler } = await openTimeline(page, projectId)
+  const menu = async (at, item) => {
+    await page.mouse.click(x(at), lane(), { button: 'right' })
+    await saving(page, () => page.getByRole('menuitem', { name: item }).click())
   }
 
-  // 40 px per second: right-clicking at 2.5 s splits on the beat at 2.4 s.
-  await menu(100, 'Split here')
-  await expect.poll(clips).toEqual([
+  // Right-clicking at 2.5 s splits on the beat at 2.4 s.
+  await menu(2.5, 'Split here')
+  expect(await clips()).toEqual([
     { start: 0, offset: 0, length: 2.4 },
     { start: 2.4, offset: 2.4, length: null },
   ])
-  await menu(200, 'Delete this piece')
-  await expect.poll(clips).toEqual([{ start: 0, offset: 0, length: 2.4 }])
-  const undone = page.waitForResponse((r) => r.request().method() === 'PUT')
-  await page.keyboard.press('ControlOrMeta+z')
-  await undone
-  await expect.poll(clips).toHaveLength(2)
-  await menu(40, 'Join with next piece')
-  await expect.poll(clips).toEqual([{ start: 0, offset: 0, length: null }])
+  await menu(5, 'Delete this piece')
+  expect(await clips()).toEqual([{ start: 0, offset: 0, length: 2.4 }])
+  await saving(page, () => page.keyboard.press('ControlOrMeta+z'))
+  expect(await clips()).toHaveLength(2)
+  await menu(1, 'Join with next piece')
+  expect(await clips()).toEqual([{ start: 0, offset: 0, length: null }])
 
   // Dragging on the ruler from 1 s to 3 s makes a loop from 1.2 s to 3 s; playback stays inside it.
-  await page.mouse.move(box.x + 40, box.y + 10)
-  await page.mouse.down()
-  await page.mouse.move(box.x + 120, box.y + 10, { steps: 5 })
-  await page.mouse.up()
+  await drag(page, x(1), x(3), ruler)
   await expect(canvas).toHaveAttribute('data-loop', 'on')
   await page.keyboard.press(' ')
   await page.waitForTimeout(3500)
-  const seconds = await page.locator('.clock').textContent()
-  expect(['0:01', '0:02', '0:03']).toContain(seconds)
+  expect(['0:01', '0:02', '0:03']).toContain(await page.locator('.clock').textContent())
   await page.keyboard.press(' ')
 
   // One click on the loop turns it off and on; a double-click removes it.
-  await page.mouse.click(box.x + 84, box.y + 10)
+  await page.mouse.click(x(2.1), ruler)
   await expect(canvas).toHaveAttribute('data-loop', 'off')
-  await page.mouse.click(box.x + 84, box.y + 10)
+  await page.mouse.click(x(2.1), ruler)
   await expect(canvas).toHaveAttribute('data-loop', 'on')
-  await page.mouse.dblclick(box.x + 84, box.y + 10)
+  await page.mouse.dblclick(x(2.1), ruler)
   await expect(canvas).toHaveAttribute('data-loop', 'none')
 })
 
 test('T splits at the playhead and Delete removes the clicked piece', async ({ page, request }) => {
   const projectId = await projectWithTakes(request, 1)
-  const clips = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks[0].takes[0]?.clips
-  await page.goto(`/#/project/${projectId}`)
-  await expect(page.locator('.track')).toHaveAttribute('data-state', 'ready')
-  // The device warnings appear once the camera is open and move the timeline down: wait for them.
-  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
-  const canvas = page.locator('.lanes canvas')
-  await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  const box = await canvas.boundingBox()
-  const lane = box.y + 28 + 38
-  // Press a key and wait until the page has the saved project back.
-  const press = async (key) => {
-    const saved = page.waitForResponse((r) => r.request().method() === 'PUT')
-    await page.keyboard.press(key)
-    await saved
-  }
+  const clips = () => server(request, projectId).clips()
+  const { x, lane, ruler } = await openTimeline(page, projectId)
 
-  // Move the playhead to 2 s (80 px), then split there: no snapping, it's exactly where the playhead is.
-  await page.mouse.click(box.x + 80, box.y + 10)
-  await press('t')
+  // Move the playhead to 2 s, then split there: no snapping, it's exactly where the playhead is.
+  await page.mouse.click(x(2), ruler)
+  await saving(page, () => page.keyboard.press('t'))
   expect(await clips()).toEqual([
     { start: 0, offset: 0, length: 2 },
     { start: 2, offset: 2, length: null },
   ])
 
-  await page.mouse.click(box.x + 40, lane)
-  await press('Delete')
+  await page.mouse.click(x(1), lane())
+  await saving(page, () => page.keyboard.press('Delete'))
   expect(await clips()).toEqual([{ start: 2, offset: 2, length: null }])
-  await page.mouse.click(box.x + 150, lane)
-  await press('Backspace')
+  await page.mouse.click(x(3.75), lane())
+  await saving(page, () => page.keyboard.press('Backspace'))
   await expect(page.locator('.track')).toHaveAttribute('data-state', 'empty')
-  await press('ControlOrMeta+z')
+  await saving(page, () => page.keyboard.press('ControlOrMeta+z'))
   expect(await clips()).toEqual([{ start: 2, offset: 2, length: null }])
 })
 
 test('recording again on a track adds to its take', async ({ page, request }) => {
   const projectId = await projectWithTakes(request, 1)
-  const track = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks[0]
-  const firstId = (await track()).takes[0].id
-  const clips = async () => {
-    const t = await track()
-    return t.takes.find((k) => k.id === t.activeTakeId).clips
-  }
-  await page.goto(`/#/project/${projectId}`)
-  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
-  const canvas = page.locator('.lanes canvas')
-  await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  const box = await canvas.boundingBox()
-  // Record about 3.5 s from a timeline position (40 px per second).
-  const recordAt = async (x) => {
-    await page.mouse.click(box.x + x, box.y + 10)
+  const { tracks, clips } = server(request, projectId)
+  const firstId = (await tracks())[0].takes[0].id
+  const { x, ruler } = await openTimeline(page, projectId)
+  // Record about 3.5 s from a timeline position, and wait until the take is on the timeline.
+  const recordAt = async (seconds) => {
+    await page.mouse.click(x(seconds), ruler)
     await page.keyboard.press('r')
     await page.waitForTimeout(3500)
+    const finished = page.waitForResponse((r) => r.url().endsWith('/finish'))
     await page.keyboard.press(' ')
+    await finished
+    await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
   }
 
   // After the first recording: added to the same take.
-  await recordAt(320)
-  await expect.poll(async () => (await clips()).length, { timeout: 15_000 }).toBe(2)
+  await recordAt(8)
   const [first, later] = await clips()
-  expect((await track()).activeTakeId).toBe(firstId)
+  expect((await tracks())[0].activeTakeId).toBe(firstId)
   expect(first).toEqual({ start: 0, offset: 0, length: null })
   expect(later.start).toBe(8)
   expect(later.take).toBeTruthy()
-  await expect(page.getByRole('combobox', { name: 'Take' })).toHaveCount(0)
 
   // Over part of it: only that stretch is replaced.
-  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
-  await recordAt(80)
-  await expect.poll(async () => (await clips()).length, { timeout: 15_000 }).toBe(4)
-  const [before, middle, after] = await clips()
+  await recordAt(2)
+  const [before, middle, after, end] = await clips()
   expect(before).toEqual({ start: 0, offset: 0, length: 2 })
   expect(middle.start).toBe(2)
   expect(after.start).toBeCloseTo(middle.start + middle.length, 5)
   expect(after.take).toBeUndefined()
+  expect(end.start).toBe(8)
 
   // Undo takes the last recording out again.
-  await page.keyboard.press('ControlOrMeta+z')
-  await expect.poll(async () => (await clips()).length).toBe(2)
+  await saving(page, () => page.keyboard.press('ControlOrMeta+z'))
+  expect(await clips()).toHaveLength(2)
 })
 
 test('Shift+click selects several tracks and pieces to edit them together', async ({ page, request }) => {
   const projectId = await projectWithTakes(request, 2)
-  const clipsOf = async () =>
-    (await (await request.get(`/api/projects/${projectId}`)).json()).tracks.map((t) => t.takes[0].clips)
-  const tracks = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks
-  await page.goto(`/#/project/${projectId}`)
-  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
-  const canvas = page.locator('.lanes canvas')
-  await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  const box = await canvas.boundingBox()
-  const lane = (i) => box.y + 28 + 76 * i + 38
-  const saved = () => page.waitForResponse((r) => r.request().method() === 'PUT')
-  // page.mouse.click ignores modifiers, so hold Shift down around the click.
-  const shiftClick = async (x, y) => {
-    await page.keyboard.down('Shift')
-    await page.mouse.click(x, y)
-    await page.keyboard.up('Shift')
-  }
-  const press = async (key) => {
-    const done = saved()
-    await page.keyboard.press(key)
-    await done
-  }
+  const { tracks } = server(request, projectId)
+  const clipsOf = async () => (await tracks()).map((t) => t.takes[0].clips)
+  const { x, lane, ruler } = await openTimeline(page, projectId)
 
-  // Select both tracks, then T splits both at the playhead (2 s = 80 px).
-  await page.mouse.click(box.x + 40, lane(0))
-  await shiftClick(box.x + 40, lane(1))
+  // Select both tracks, then T splits both at the playhead (2 s).
+  await page.mouse.click(x(1), lane(0))
+  await shiftClick(page, x(1), lane(1))
   await expect(page.locator('.track.selected')).toHaveCount(2)
-  await page.mouse.click(box.x + 80, box.y + 10)
-  await press('t')
-  expect(await clipsOf()).toEqual([
-    [
-      { start: 0, offset: 0, length: 2 },
-      { start: 2, offset: 2, length: null },
-    ],
-    [
-      { start: 0, offset: 0, length: 2 },
-      { start: 2, offset: 2, length: null },
-    ],
-  ])
+  await page.mouse.click(x(2), ruler)
+  await saving(page, () => page.keyboard.press('t'))
+  const split = [
+    { start: 0, offset: 0, length: 2 },
+    { start: 2, offset: 2, length: null },
+  ]
+  expect(await clipsOf()).toEqual([split, split])
 
   // Select the second piece on both tracks and drag them together: 1.2 s later snaps to the beat at 3 s.
-  await page.mouse.click(box.x + 120, lane(0))
-  await shiftClick(box.x + 120, lane(1))
-  const moved = saved()
-  await page.mouse.move(box.x + 120, lane(0))
-  await page.mouse.down()
-  await page.mouse.move(box.x + 168, lane(0), { steps: 5 })
-  await page.mouse.up()
-  await moved
+  await page.mouse.click(x(3), lane(0))
+  await shiftClick(page, x(3), lane(1))
+  await saving(page, () => drag(page, x(3), x(4.2), lane(0)))
   expect((await clipsOf()).map((c) => c[1].start)).toEqual([3, 3])
 
   // M on one selected track mutes both; Delete removes both selected pieces.
-  const firstHead = page.locator('.track').first()
-  const muted = saved()
-  await firstHead.getByRole('button', { name: 'M' }).click()
-  await muted
+  await saving(page, () => page.locator('.track').first().getByRole('button', { name: 'M' }).click())
   expect((await tracks()).map((t) => t.muted)).toEqual([true, true])
-  await press('Delete')
+  await saving(page, () => page.keyboard.press('Delete'))
   expect(await clipsOf()).toEqual([[{ start: 0, offset: 0, length: 2 }], [{ start: 0, offset: 0, length: 2 }]])
 
   // A plain click selects just one track again.
-  await page.mouse.click(box.x + 40, lane(1))
+  await page.mouse.click(x(1), lane(1))
   await expect(page.locator('.track.selected')).toHaveCount(1)
 })
 

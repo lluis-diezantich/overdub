@@ -10,7 +10,6 @@ Suggested order: grid order, pre-roll and a recording indicator.
 - **`web/js/views/project.js` is about 800 lines.** Split into transport, track list, editing actions, recording and the settings bar.
 - **Video grid:** each tile keeps one `<video>` per recording its pieces come from, which adds up after many re-recordings.
 - **Export speed:** use the Mac's hardware H.264 encoder (`h264_videotoolbox`) instead of software encoding.
-- **Browser tests:** share the "wait for the save" helpers instead of duplicating them, and replace fixed-time waits.
 
 ## Behaviour
 
@@ -51,3 +50,4 @@ Suggested order: grid order, pre-roll and a recording indicator.
 - ⚠️ **A recording could be lost** if the tab crashed or closed before the upload finished. Recordings now stream to the server while they're made, and the server finishes abandoned ones (D32). Takes are no longer limited to about 30 minutes.
 - **The page redrew about 60 times a second when idle.** It now draws only while playing, recording or dragging, and once after a change.
 - **Leftovers removed:** the Take menu for old projects, Firefox calibration paths and diagnostics, per-browser calibration (D33).
+- **Browser tests share their helpers** (`e2e/helpers.mjs`: open the timeline, wait for a save, Shift+click, drag) and check the server right after each save instead of polling. The remaining fixed waits are for recording or playing for a set time.
