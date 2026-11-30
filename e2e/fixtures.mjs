@@ -4,16 +4,18 @@ import { join } from 'node:path'
 
 const DIR = 'e2e/.data/fixtures'
 
-// A recording like the browser makes: a WebM whose audio is the captured audio, starting 0.2 s in.
+// A recording like the browser makes: raw captured samples, and a WebM whose audio is the captured
+// audio starting 0.2 s in.
 function files() {
-  const capture = join(DIR, 'capture.wav')
+  const capture = join(DIR, 'capture.f32')
   const recording = join(DIR, 'recording.webm')
   if (!existsSync(recording)) {
     mkdirSync(DIR, { recursive: true })
     const ff = (...args) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args])
-    ff('-f', 'lavfi', '-i', 'anoisesrc=d=6:c=pink:r=48000:a=0.1', '-ac', '1', '-c:a', 'pcm_f32le', capture)
+    ff('-f', 'lavfi', '-i', 'anoisesrc=d=6:c=pink:r=48000:a=0.1', '-ac', '1', '-f', 'f32le', capture)
     ff(
-      ...['-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=30:d=6.2', '-i', capture],
+      ...['-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=30:d=6.2'],
+      ...['-f', 'f32le', '-ar', '48000', '-ac', '1', '-i', capture],
       ...['-af', 'adelay=200', '-c:v', 'libvpx', '-b:v', '300k', '-c:a', 'libopus', recording],
     )
   }
@@ -41,12 +43,17 @@ export async function projectWithTakes(request, count) {
   const takes = []
   for (const track of tracks) {
     const res = await request.post(`/api/projects/${project.id}/takes`, {
-      data: { trackId: track.id, recordStart: 0, recordFrom: 0, hasVideo: true, mediaStart: -0.2, browser: 'chrome' },
+      data: {
+        ...{ trackId: track.id, recordStart: 0, recordFrom: 0, hasVideo: true, mediaStart: -0.2 },
+        ...{ browser: 'chrome', sampleRate: 48000, mimeType: 'video/webm' },
+      },
     })
     const { takeId } = await res.json()
     const base = `/api/projects/${project.id}/takes/${takeId}`
-    await request.put(`${base}/capture`, { data: capture, headers: { 'Content-Type': 'audio/wav' } })
-    await request.put(`${base}/recording`, { data: recording, headers: { 'Content-Type': 'video/webm' } })
+    const headers = { 'Content-Type': 'application/octet-stream' }
+    await request.post(`${base}/append/capture?at=0`, { data: capture, headers })
+    await request.post(`${base}/append/recording?at=0`, { data: recording, headers })
+    await request.post(`${base}/finish`)
     takes.push(base)
   }
   for (const base of takes) {

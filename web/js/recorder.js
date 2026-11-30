@@ -1,4 +1,4 @@
-import { encodeWav } from './wav.js'
+import { StreamUpload } from './uploader.js'
 import { barLength } from './music.js'
 import { Metronome } from './metronome.js'
 
@@ -18,35 +18,60 @@ export function placement({ from, captureStart, playAt }) {
   return { recordStart: from - (playAt - captureStart), recordFrom: from }
 }
 
+// One second of mono 32-bit float audio: how much captured audio is gathered before it's sent.
+const AUDIO_PIECE_BYTES = 48000 * 4
+
+// Records a take, sending its audio and video to the server while it's being made (see uploader.js),
+// so a crash or a closed tab loses at most a second or two.
 export class TakeRecorder {
   constructor(engine, stream) {
     this.engine = engine
     this.stream = stream
   }
 
-  // `onPlay(playAt, from)` lets the caller start the other tracks at the same moment.
-  async start(project, { from = 0, onPlay = () => {} } = {}) {
+  // `register(details)` creates the take on the server and resolves to its id; `send(takeId, part, at,
+  // blob)` uploads a piece. `onPlay(playAt, from)` lets the caller start the other tracks at the same moment.
+  async start(project, { from = 0, onPlay = () => {}, register, send }) {
     const engine = this.engine
     const mimeType = pickMimeType()
-    this.media = []
+    this.hasVideo = this.stream.getVideoTracks().length > 0
     this.recorder = new MediaRecorder(this.stream, {
       ...(mimeType ? { mimeType } : {}),
       videoBitsPerSecond: 8_000_000,
       audioBitsPerSecond: 128_000,
     })
-    this.recorder.ondataavailable = (e) => e.data.size && this.media.push(e.data)
+    let takeId
+    this.takeId = new Promise((resolve, reject) => (takeId = { resolve, reject }))
+    // Nothing is lost if the take isn't registered yet: pieces wait for its id.
+    const upload = (part, minBytes) =>
+      new StreamUpload(async (at, blob) => send(await this.takeId, part, at, blob), { minBytes })
+    this.video = upload('recording', 0)
+    this.audio = upload('capture', AUDIO_PIECE_BYTES)
+    this.recorder.ondataavailable = (e) => this.video.push(e.data)
     const started = new Promise((resolve) => (this.recorder.onstart = () => resolve(performance.now())))
     this.recorder.start(1000)
     const startedAt = await started
 
     const countIn = project.click.countIn ? barLength(project) : 0
-    const frame = engine.startCapture(engine.now + LEAD)
+    this.samples = 0
+    const frame = engine.startCapture(engine.now + LEAD, {
+      onSamples: (samples) => {
+        this.samples += samples.length
+        this.audio.push(samples)
+      },
+    })
     const captureStart = frame / engine.rate
     const playAt = captureStart + countIn
-    this.timing = {
+    const timing = {
       ...placement({ from, captureStart, playAt }),
       mediaStart: engine.contextTimeAt(startedAt) - captureStart,
+      hasVideo: this.hasVideo,
+      mimeType: this.recorder.mimeType || mimeType || 'video/webm',
+      sampleRate: engine.rate,
     }
+    register(timing).then(takeId.resolve, takeId.reject)
+    // Avoid an unhandled rejection if the take never registers; stop() reports it.
+    this.takeId.catch(() => {})
     const toContext = (t) => playAt + (t - from)
     if (countIn || project.click.enabled) {
       this.metronome = new Metronome(engine, project, toContext, {
@@ -58,20 +83,24 @@ export class TakeRecorder {
     return { playAt, countIn }
   }
 
+  // Stop and wait until everything has been sent. Returns the take id and, if part of the recording
+  // couldn't be sent, the error (what did arrive is still kept).
   async stop() {
     this.metronome?.stop()
-    const { chunks } = await this.engine.stopCapture()
+    await this.engine.stopCapture()
     await new Promise((resolve) => setTimeout(resolve, TAIL_MS))
     const stopped = new Promise((resolve) => (this.recorder.onstop = resolve))
     this.recorder.stop()
     await stopped
-    const samples = chunks.reduce((n, c) => n + c.length, 0)
-    return {
-      ...this.timing,
-      duration: samples / this.engine.rate,
-      capture: encodeWav(chunks, this.engine.rate),
-      media: new Blob(this.media, { type: this.recorder.mimeType || 'video/webm' }),
-      hasVideo: this.stream.getVideoTracks().length > 0,
+    const takeId = await this.takeId
+    let error = null
+    for (const upload of [this.audio, this.video]) {
+      try {
+        await upload.finish()
+      } catch (e) {
+        error ??= e
+      }
     }
+    return { takeId, error, duration: this.samples / this.engine.rate }
   }
 }

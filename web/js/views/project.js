@@ -185,6 +185,16 @@ export async function projectView(root, projectId) {
       const { playAt } = await recorder.start(state.data, {
         from,
         onPlay: (at, from) => player.play(state.data, from, { at, exclude: trackId }),
+        register: (details) =>
+          api
+            .startTake(projectId, { trackId, browser: browserFamily(navigator.userAgent), ...details })
+            .then((res) => res.takeId)
+            .catch((e) => {
+              // The server can't take the recording: stop now rather than record something that's lost.
+              setTimeout(() => recording && stopRecording())
+              throw e
+            }),
+        send: (takeId, part, at, blob) => api.appendPart(projectId, takeId, part, at, blob),
       })
       recording = { trackId, playAt, from }
       grid.render(state.data, trackId)
@@ -199,7 +209,6 @@ export async function projectView(root, projectId) {
   }
 
   async function stopRecording() {
-    const { trackId } = recording
     recording = null
     const startedFrom = player.playing?.from ?? player.position
     player.stop()
@@ -210,27 +219,18 @@ export async function projectView(root, projectId) {
     recordButton.classList.remove('on')
     recordButton.disabled = true
     try {
-      const take = await recorder.stop()
-      const takeId = await state.run(async () => {
+      // Everything has been sent while recording; this waits for the last second or so.
+      const { takeId, error } = await recorder.stop()
+      if (error) toast(`Part of the recording could not be sent (${error.message}); the rest is kept.`, 'error')
+      const res = await state.run(async () => {
         const before = state.snapshot()
-        const res = await api.newTake(projectId, {
-          trackId,
-          recordStart: take.recordStart,
-          recordFrom: take.recordFrom,
-          mediaStart: take.mediaStart,
-          hasVideo: take.hasVideo,
-          browser: browserFamily(navigator.userAgent),
-          // Lets the server add the recording to the track's take, replacing only what it covers.
-          duration: take.duration,
-        })
+        const res = await api.finishTake(projectId, takeId)
         state.set(res.project)
-        state.history.record(before)
-        return res.takeId
+        if (res.take.status !== 'error') state.history.record(before)
+        return res
       })
-      recordButton.disabled = false
-      await api.upload(projectId, takeId, 'capture', take.capture)
-      await api.upload(projectId, takeId, 'recording', take.media)
-      watch(takeId)
+      if (res.take.status === 'error') toast(`The take could not be used: ${res.take.error}`, 'error')
+      else watch(takeId)
     } catch (e) {
       toast(`The take could not be saved: ${e.message}`, 'error')
     } finally {

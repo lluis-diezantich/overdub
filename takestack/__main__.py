@@ -3,8 +3,11 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import threading
+import time
 from pathlib import Path
 
+from . import recording
 from .export import export_runner
 from .jobs import Jobs
 from .media import convert_runner, ffmpeg_status
@@ -12,6 +15,20 @@ from .server import App
 from .store import NotFound, Store
 
 DEFAULT_DATA = Path(__file__).resolve().parent.parent / 'data'
+
+
+def start_recovery(store: Store, jobs: Jobs) -> None:
+    """Every minute, finish recordings that stopped arriving (a crash or a closed tab)."""
+
+    def loop() -> None:
+        while True:
+            try:
+                recording.recover(store, jobs)
+            except Exception:
+                logging.exception('recovering recordings failed')
+            time.sleep(recording.IDLE_SECONDS)
+
+    threading.Thread(target=loop, name='recovery', daemon=True).start()
 
 
 def main() -> None:
@@ -45,6 +62,7 @@ def main() -> None:
             except NotFound:
                 pass
     jobs.start()
+    start_recovery(store, jobs)
 
     app = App((args.host, args.port), store, jobs, status=lambda: status)
     # Camera and microphone only work on localhost or HTTPS, so point people at localhost.

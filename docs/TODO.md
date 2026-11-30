@@ -2,12 +2,12 @@
 
 Ideas and known gaps, not yet planned. ⚠️ marks bugs or gaps in what already exists.
 
-Suggested order: the take limit and lost recordings first, then grid order, pre-roll and a recording indicator.
+Suggested order: grid order, pre-roll and a recording indicator.
+
+Done: takes-per-track limit raised (1,000), recordings stream to disk while they're made (D32).
 
 ## Code
 
-- ⚠️ **Takes per track are limited.** Every recording on a track is stored as its own take, and the server allows at most 100 takes per track and 64 pieces per take, so a track recorded on many times will eventually refuse to save.
-- ⚠️ **A recording can be lost.** It stays in browser memory until Stop, then uploads. If the tab crashes or closes during a take or the upload, the recording is gone and the take stays "Converting…" forever. Upload in chunks while recording.
 - **Pieces are identified by their exact numbers** (start, offset, length). This is fragile and caused several of the races found in testing. Give each piece an id.
 - **`web/js/views/project.js` is about 800 lines.** Split into transport, track list, editing actions, recording and the settings bar.
 - **The timeline redraws every frame even when nothing changes.** Redraw only while playing or editing.

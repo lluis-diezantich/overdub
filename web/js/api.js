@@ -28,10 +28,13 @@ export const api = {
   openProject: (id) => call('POST', `${p(id)}/open`),
   saveProject: (id, body) => call('PUT', p(id), body),
   deleteProject: (id) => call('DELETE', p(id)),
-  newTake: (id, body) => call('POST', `${p(id)}/takes`, body),
+  startTake: (id, body) => call('POST', `${p(id)}/takes`, body),
+  appendPart: (id, takeId, part, at, blob) =>
+    call('POST', `${p(id)}/takes/${takeId}/append/${part}?at=${at}`, blob, {
+      'Content-Type': 'application/octet-stream',
+    }),
+  finishTake: (id, takeId) => call('POST', `${p(id)}/takes/${takeId}/finish`),
   take: (id, takeId) => call('GET', `${p(id)}/takes/${takeId}`),
-  upload: (id, takeId, part, blob) =>
-    call('PUT', `${p(id)}/takes/${takeId}/${part}`, blob, { 'Content-Type': blob.type.split(';')[0] }),
   calibrate: (times, wav) =>
     call('POST', `/api/calibrate?times=${times.map((t) => t.toFixed(6)).join(',')}`, wav, {
       'Content-Type': 'audio/wav',

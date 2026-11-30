@@ -1,3 +1,4 @@
+import { readdirSync, statSync } from 'node:fs'
 import { test, expect } from '@playwright/test'
 import { backingTrack, projectWithTakes } from './fixtures.mjs'
 
@@ -11,8 +12,13 @@ test('record a take and see it converted', async ({ page }) => {
   await expect(record).toBeEnabled()
   await page.keyboard.press('r')
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible()
-  // Record about 4.5 s.
+  // Record about 4.5 s. Before stopping, the audio and video are already on the server's disk.
   await page.waitForTimeout(4500)
+  const projectId = page.url().split('/').pop()
+  const takesDir = `e2e/.data/projects/${projectId}/takes`
+  const [takeId] = readdirSync(takesDir)
+  expect(statSync(`${takesDir}/${takeId}/capture.f32`).size).toBeGreaterThan(3 * 48000 * 4)
+  expect(statSync(`${takesDir}/${takeId}/original.webm`).size).toBeGreaterThan(0)
   await page.keyboard.press(' ')
 
   await expect(page.locator('.track')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })

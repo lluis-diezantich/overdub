@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import os
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import numpy as np
 import pytest
 
+from takestack import recording
 from takestack.jobs import Job, Jobs
 from takestack.store import Store
 
@@ -18,26 +22,43 @@ def project(client: Client) -> dict[str, Any]:
     return project
 
 
-def new_take(client: Client, project: dict[str, Any], **extra: Any) -> tuple[dict[str, Any], str]:
-    project, track_id = with_track(client, project)
+def samples(seconds: float, sr: int = 48000) -> bytes:
+    return np.zeros(round(seconds * sr), '<f4').tobytes()
+
+
+def start(client: Client, pid: str, track_id: str, **extra: Any) -> tuple[int, Any]:
     body = {
         'trackId': track_id,
         'recordStart': 0.0,
         'recordFrom': 0.0,
         'hasVideo': True,
         'browser': 'firefox',
+        'sampleRate': 48000,
+        'mimeType': 'video/webm;codecs=vp8,opus',
     }
-    body |= extra
-    code, out = client.json('POST', f'/api/projects/{project["id"]}/takes', body)
+    return client.json('POST', f'/api/projects/{pid}/takes', body | extra)
+
+
+def append(client: Client, pid: str, tid: str, part: str, at: int, data: bytes) -> tuple[int, Any]:
+    return client.json('POST', f'/api/projects/{pid}/takes/{tid}/append/{part}?at={at}', data)
+
+
+def record(client: Client, pid: str, track_id: str, seconds: float = 1.0, **extra: Any) -> tuple[str, Any]:
+    """Make a recording the way the page does: start it, send its parts, finish it."""
+    code, out = start(client, pid, track_id, **extra)
     assert code == 201, out
-    return out['project'], out['takeId']
+    tid = out['takeId']
+    assert append(client, pid, tid, 'capture', 0, samples(seconds))[0] == 200
+    assert append(client, pid, tid, 'recording', 0, b'webm')[0] == 200
+    code, out = client.json('POST', f'/api/projects/{pid}/takes/{tid}/finish')
+    assert code == 200, out
+    return tid, out
 
 
-def upload(client: Client, pid: str, tid: str, part: str, ctype: str, data: bytes = b'x' * 100) -> int:
-    code, _, _ = client.request(
-        'PUT', f'/api/projects/{pid}/takes/{tid}/{part}', data, {'Content-Type': ctype}
-    )
-    return code
+def new_take(client: Client, project: dict[str, Any], **extra: Any) -> tuple[dict[str, Any], str]:
+    project, track_id = with_track(client, project)
+    tid, out = record(client, project['id'], track_id, **extra)
+    return out['project'], tid
 
 
 def test_new_take_is_placed_with_latency_correction(client: Client, project: dict[str, Any]) -> None:
@@ -56,53 +77,107 @@ def test_new_take_is_placed_with_latency_correction(client: Client, project: dic
     assert clip['start'] == 4.0
     assert clip['offset'] == pytest.approx(2.035)
     assert clip['length'] is None
-    assert take['info']['status'] == 'uploading'
+    assert take['info']['status'] == 'processing'
     assert take['info']['latency'] == pytest.approx(0.035)
 
 
 def test_take_needs_a_known_track(client: Client, project: dict[str, Any]) -> None:
-    body = {
-        'trackId': 'aaaaaaaaaaaa',
-        'recordStart': 0,
-        'recordFrom': 0,
-        'hasVideo': True,
-        'browser': 'chrome',
-    }
-    code, out = client.json('POST', f'/api/projects/{project["id"]}/takes', body)
+    code, out = start(client, project['id'], 'aaaaaaaaaaaa')
     assert code == 400
     assert 'track' in out['error']
 
 
-def test_both_uploads_start_conversion(client: Client, project: dict[str, Any], jobs: Jobs) -> None:
-    project, tid = new_take(client, project)
+def test_a_recording_is_saved_while_it_is_made(
+    client: Client, project: dict[str, Any], store: Store, jobs: Jobs
+) -> None:
+    project, track_id = with_track(client, project)
     pid = project['id']
-    assert upload(client, pid, tid, 'capture', 'audio/wav') == 200
-    assert client.json('GET', f'/api/projects/{pid}/takes/{tid}')[1]['status'] == 'uploading'
-    assert upload(client, pid, tid, 'recording', 'video/webm;codecs=vp8,opus') == 200
-    info = client.json('GET', f'/api/projects/{pid}/takes/{tid}')[1]
-    assert info['status'] == 'processing'
+    _, out = start(client, pid, track_id)
+    tid = out['takeId']
+    # Not on the timeline until it's finished.
+    assert client.json('GET', f'/api/projects/{pid}')[1]['tracks'][0]['takes'] == []
+    assert client.json('GET', f'/api/projects/{pid}/takes/{tid}')[1]['status'] == 'recording'
+
+    one = samples(0.5)
+    assert append(client, pid, tid, 'capture', 0, one) == (200, {'size': len(one)})
+    # Sending a piece again (a retry) is harmless; skipping ahead is refused with where the file ends.
+    assert append(client, pid, tid, 'capture', 0, one) == (200, {'size': len(one)})
+    code, body = append(client, pid, tid, 'capture', len(one) + 10, one)
+    assert (code, body['size']) == (409, len(one))
+    assert append(client, pid, tid, 'capture', len(one), one)[0] == 200
+    assert append(client, pid, tid, 'recording', 0, b'abc')[0] == 200
+    assert append(client, pid, tid, 'recording', 3, b'def')[0] == 200
+    folder = store.project(pid).take_dir(tid)
+    assert (folder / 'original.webm').read_bytes() == b'abcdef'
+
+    code, out = client.json('POST', f'/api/projects/{pid}/takes/{tid}/finish')
+    assert code == 200
+    assert out['take']['status'] == 'processing'
+    assert out['project']['tracks'][0]['activeTakeId'] == tid
     job = jobs.run_next(timeout=1)
     assert job is not None
-    assert (job.kind, job.target, job.state) == ('convert', tid, 'done')
-    # Uploading again once the take is processing is refused.
-    assert upload(client, pid, tid, 'capture', 'audio/wav') == 409
+    assert (job.kind, job.target) == ('convert', tid)
+    # Finishing again is harmless; sending more is refused.
+    assert client.json('POST', f'/api/projects/{pid}/takes/{tid}/finish')[0] == 200
+    assert append(client, pid, tid, 'capture', 2 * len(one), one)[0] == 400
 
 
-def test_uploads_keep_the_original_format(client: Client, project: dict[str, Any], store: Store) -> None:
-    project, tid = new_take(client, project)
-    upload(client, project['id'], tid, 'recording', 'video/mp4', b'mp4data')
-    assert (store.project(project['id']).take_dir(tid) / 'original.mp4').read_bytes() == b'mp4data'
+def test_recordings_keep_the_camera_format(client: Client, project: dict[str, Any], store: Store) -> None:
+    project, track_id = with_track(client, project)
+    tid, _ = record(client, project['id'], track_id, mimeType='video/mp4')
+    assert (store.project(project['id']).take_dir(tid) / 'original.mp4').read_bytes() == b'webm'
 
 
-@pytest.mark.parametrize(('part', 'ctype'), [('capture', 'audio/mpeg'), ('recording', 'image/png')])
-def test_uploads_reject_wrong_types(client: Client, project: dict[str, Any], part: str, ctype: str) -> None:
-    project, tid = new_take(client, project)
-    assert upload(client, project['id'], tid, part, ctype) == 415
+def test_unknown_camera_formats_are_refused(client: Client, project: dict[str, Any]) -> None:
+    project, track_id = with_track(client, project)
+    assert start(client, project['id'], track_id, mimeType='image/png')[0] == 415
 
 
-def test_empty_upload_is_rejected(client: Client, project: dict[str, Any]) -> None:
-    project, tid = new_take(client, project)
-    assert upload(client, project['id'], tid, 'capture', 'audio/wav', b'') == 400
+def test_an_empty_recording_is_not_placed(client: Client, project: dict[str, Any]) -> None:
+    project, track_id = with_track(client, project)
+    pid = project['id']
+    _, out = start(client, pid, track_id)
+    _, out = client.json('POST', f'/api/projects/{pid}/takes/{out["takeId"]}/finish')
+    assert (out['take']['status'], out['take']['error']) == ('error', 'the recording is empty')
+    assert out['project']['tracks'][0]['takes'] == []
+
+
+def test_a_recording_whose_track_was_deleted_is_kept_off_the_timeline(
+    client: Client, project: dict[str, Any]
+) -> None:
+    project, track_id = with_track(client, project)
+    pid = project['id']
+    _, out = start(client, pid, track_id)
+    tid = out['takeId']
+    append(client, pid, tid, 'capture', 0, samples(1))
+    client.json('PUT', f'/api/projects/{pid}', editable(project) | {'tracks': []})
+    _, out = client.json('POST', f'/api/projects/{pid}/takes/{tid}/finish')
+    assert out['take']['error'] == 'its track was deleted'
+
+
+def test_abandoned_recordings_are_finished(
+    client: Client, project: dict[str, Any], store: Store, jobs: Jobs
+) -> None:
+    project, track_id = with_track(client, project)
+    pid = project['id']
+    started = [
+        start(client, pid, track_id, recordFrom=float(i), recordStart=float(i))[1]['takeId'] for i in (0, 5)
+    ]
+    for tid in started:
+        append(client, pid, tid, 'capture', 0, samples(2))
+    # The first stopped arriving two minutes ago (a crash); the second is still being recorded.
+    folder = store.project(pid).take_dir(started[0])
+    old = time.time() - 120
+    for f in folder.iterdir():
+        os.utime(f, (old, old))
+
+    assert recording.recover(store, jobs) == [started[0]]
+    take = store.project(pid).read()['tracks'][0]['takes']
+    assert [k['id'] for k in take] == [started[0]]
+    assert store.project(pid).take(started[1])['status'] == 'recording'
+    # Opening the project does the same, and keeps the one still being recorded.
+    assert client.json('POST', f'/api/projects/{pid}/open')[0] == 200
+    assert store.project(pid).take_dir(started[1]).is_dir()
 
 
 def test_take_files_support_range_requests(client: Client, project: dict[str, Any], store: Store) -> None:
@@ -186,8 +261,8 @@ def test_clean_up_keeps_used_and_in_progress_takes(store: Store) -> None:
     project.write(data)
     clip = {'start': 0.0, 'offset': 0.0, 'length': None}
     used = store.add_take(pid, 'bbbbbbbbbbbb', {'status': 'ready'}, clip)
-    uploading = store.add_take(pid, 'bbbbbbbbbbbb', {'status': 'uploading'}, clip)
-    abandoned = store.add_take(pid, 'bbbbbbbbbbbb', {'status': 'uploading'}, clip)
+    uploading = store.add_take(pid, 'bbbbbbbbbbbb', {'status': 'processing'}, clip)
+    abandoned = store.add_take(pid, 'bbbbbbbbbbbb', {'status': 'recording'}, clip)
     gone = store.add_take(pid, 'bbbbbbbbbbbb', {'status': 'ready'}, clip)
     (project.imports_dir / f'{gone}.mp3').write_bytes(b'x')
     (project.imports_dir / f'{used}.mp3').write_bytes(b'x')
@@ -246,15 +321,13 @@ def test_a_take_can_borrow_pieces_from_another_take_of_its_track(
 ) -> None:
     project, old = new_take(client, project)
     pid = project['id']
-    track_id = project['tracks'][0]['id']
-    code, out = client.json(
-        'POST',
-        f'/api/projects/{pid}/takes',
-        {'trackId': track_id, 'recordStart': 2.0, 'recordFrom': 2.0, 'hasVideo': True, 'browser': 'chrome'},
-    )
-    punch = out['takeId']
     store.update_take(pid, old, status='ready', duration=10.0)
+    # Record into a new track, then move it into the first track's takes by hand.
+    other, other_track = with_track(client, project)
+    punch, out = record(client, pid, other_track, recordStart=2.0, recordFrom=2.0)
     body = editable(out['project'])
+    body['tracks'][0]['takes'].append(body['tracks'][1]['takes'][0])
+    body['tracks'] = body['tracks'][:1]
     body['tracks'][0]['takes'][1]['clips'] = [
         {'start': 0.0, 'offset': 0.0, 'length': 2.0, 'take': old},
         {'start': 2.0, 'offset': 0.0, 'length': 2.0},
@@ -289,17 +362,12 @@ def test_recording_again_adds_to_the_tracks_take(
     track_id = project['tracks'][0]['id']
     store.update_take(pid, first, status='ready', duration=6.0)
 
-    def record(start: float, duration: float) -> tuple[str, dict[str, Any]]:
-        body = {
-            'trackId': track_id, 'recordStart': start, 'recordFrom': start, 'hasVideo': True,
-            'browser': 'chrome', 'duration': duration,
-        }  # fmt: skip
-        code, out = client.json('POST', f'/api/projects/{pid}/takes', body)
-        assert code == 201, out
-        return out['takeId'], out['project']['tracks'][0]
+    def again(at: float, seconds: float) -> tuple[str, dict[str, Any]]:
+        tid, out = record(client, pid, track_id, seconds, recordStart=at, recordFrom=at, browser='chrome')
+        return tid, out['project']['tracks'][0]
 
     # Later on the track, after the first recording: it's added as a piece, the take stays the same.
-    later, track = record(8.0, 2.0)
+    later, track = again(8.0, 2.0)
     assert track['activeTakeId'] == first
     [take] = [k for k in track['takes'] if k['id'] == first]
     assert take['clips'] == [
@@ -309,7 +377,7 @@ def test_recording_again_adds_to_the_tracks_take(
 
     # Over part of it: only the recorded stretch is replaced.
     store.update_take(pid, later, status='ready', duration=2.0)
-    middle, track = record(2.0, 1.5)
+    middle, track = again(2.0, 1.5)
     [take] = [k for k in track['takes'] if k['id'] == first]
     assert take['clips'] == [
         {'start': 0.0, 'offset': 0.0, 'length': 2.0},
@@ -321,13 +389,9 @@ def test_recording_again_adds_to_the_tracks_take(
 
 def test_first_recording_on_a_track_becomes_its_take(client: Client, project: dict[str, Any]) -> None:
     project, track_id = with_track(client, project)
-    body = {
-        'trackId': track_id, 'recordStart': 0, 'recordFrom': 0, 'hasVideo': True, 'browser': 'chrome',
-        'duration': 3.0,
-    }  # fmt: skip
-    _, out = client.json('POST', f'/api/projects/{project["id"]}/takes', body)
+    tid, out = record(client, project['id'], track_id, 3.0)
     track = out['project']['tracks'][0]
-    assert track['activeTakeId'] == out['takeId']
+    assert track['activeTakeId'] == tid
     assert track['takes'][0]['clips'] == [{'start': 0.0, 'offset': 0.0, 'length': None}]
 
 

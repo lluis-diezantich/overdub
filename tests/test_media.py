@@ -195,3 +195,22 @@ def test_calibrate_endpoint(client: Client, tmp_path: Path) -> None:
     assert result['found'] == 4
     assert result['latencyMs'] == pytest.approx(31, abs=0.1)
     assert client.request('POST', '/api/calibrate?times=a', b'x', {'Content-Type': 'audio/wav'})[0] == 400
+
+
+def test_streamed_recording_is_resampled_and_keeps_its_sound_without_video(
+    recording: tuple[Store, str, str],
+) -> None:
+    store, pid, tid = recording
+    folder = store.project(pid).take_dir(tid)
+    # Raw samples at 44.1 kHz, as streamed; the camera file never arrived.
+    (folder / 'capture.f32').write_bytes(clicks([0.5], 2.0)[:88200].astype('<f4').tobytes())
+    store.update_take(pid, tid, sampleRate=44100)
+    (folder / 'original.webm').write_bytes(b'')
+
+    convert_runner(store)(Job('j', 'convert', pid, tid))
+
+    info = store.project(pid).take(tid)
+    assert info['status'] == 'ready'
+    assert info['hasVideo'] is False
+    assert info['duration'] == pytest.approx(2.0, abs=0.01)
+    assert not (folder / 'video.mp4').exists()

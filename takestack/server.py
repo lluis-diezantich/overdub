@@ -12,8 +12,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+from . import recording
 from .jobs import Jobs
 from .media import SR, decode, detect_clicks
+from .recording import RECORDING_TYPES
 from .store import Conflict, InvalidInput, NotFound, Store, boolean, check_id, new_id, number, obj, text
 
 log = logging.getLogger(__name__)
@@ -21,9 +23,11 @@ log = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).resolve().parent.parent / 'web'
 MAX_JSON = 1024 * 1024
 MAX_MEDIA = 2 * 1024**3
+# Recordings arrive in pieces, so only the disk limits how long one can be.
+MAX_RECORDING = 64 * 1024**3
+MAX_CHUNK = 64 * 1024**2
 CHUNK = 1 << 16
 
-RECORDING_TYPES = {'video/webm': 'webm', 'video/mp4': 'mp4', 'audio/webm': 'webm', 'audio/mp4': 'mp4'}
 IMPORT_TYPES = ('mp3', 'wav', 'm4a', 'flac')
 TAKE_FILES = {'video': 'video.mp4', 'audio': 'audio.wav', 'peaks': 'peaks.json'}
 EXPORT_NAME = re.compile(r'[\w\- ]{1,140}\.(mp4|wav)')
@@ -33,10 +37,11 @@ Query = dict[str, list[str]]
 
 
 class HttpError(Exception):
-    def __init__(self, code: int, message: str) -> None:
+    def __init__(self, code: int, message: str, extra: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.extra = extra or {}
 
 
 class App(ThreadingHTTPServer):
@@ -105,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _error(self, e: Exception) -> None:
         if isinstance(e, HttpError):
-            self._json(e.code, {'error': e.message})
+            self._json(e.code, {'error': e.message, **e.extra})
         elif isinstance(e, Conflict):
             self._json(409, {'error': str(e), 'project': e.current})
         elif isinstance(e, InvalidInput):
@@ -167,10 +172,15 @@ class Handler(BaseHTTPRequestHandler):
                 project = store.create(obj(self._json_body(), 'project'))
                 self._json(201, project.payload())
             case ['api', 'projects', pid, 'open']:
+                recording.recover(store, self.server.jobs, store.project(pid))
                 store.clean_up(pid)
                 self._json(200, store.project(pid).payload())
             case ['api', 'projects', pid, 'takes']:
-                self._json(201, self._new_take(pid, obj(self._json_body(), 'take')))
+                self._json(201, self._start_recording(pid, obj(self._json_body(), 'take')))
+            case ['api', 'projects', pid, 'takes', tid, 'append', ('capture' | 'recording') as part]:
+                self._json(200, self._append(pid, tid, part, query))
+            case ['api', 'projects', pid, 'takes', tid, 'finish']:
+                self._json(200, self._finish_recording(pid, tid))
             case ['api', 'projects', pid, 'import']:
                 self._json(201, self._import(pid, query))
             case ['api', 'projects', pid, 'export']:
@@ -188,8 +198,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._save_calibration(browser, obj(self._json_body(), 'calibration')))
             case ['api', 'projects', pid]:
                 self._json(200, store.update(pid, obj(self._json_body(), 'project')))
-            case ['api', 'projects', pid, 'takes', tid, ('recording' | 'capture') as part]:
-                self._json(200, self._upload(pid, tid, part))
             case _:
                 return False
         return True
@@ -205,8 +213,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # --- actions
 
-    def _new_take(self, pid: str, body: dict[str, Any]) -> dict[str, Any]:
-        """Register a recording before its files are uploaded and place it on the timeline.
+    def _start_recording(self, pid: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Register a recording as it starts, so its audio and video can be sent while it's being made.
 
         recordStart is the timeline position of the first recorded sample (negative during a count-in);
         recordFrom is where the recording should begin on the timeline (after the count-in).
@@ -217,62 +225,60 @@ class Handler(BaseHTTPRequestHandler):
         record_from = number(body.get('recordFrom'), 'recording position', 0, 6 * 3600)
         has_video = boolean(body.get('hasVideo'), 'has video')
         media_start = number(body.get('mediaStart', 0), 'camera start', -60, 60)
-        duration = body.get('duration')
-        duration = None if duration is None else number(duration, 'recording length', 0, 6 * 3600)
+        sample_rate = int(number(body.get('sampleRate', 48000), 'sample rate', 8000, 192000))
+        mime_type = str(body.get('mimeType') or 'video/webm').split(';')[0].strip()
+        if mime_type not in RECORDING_TYPES:
+            raise HttpError(415, 'unsupported recording format')
         browser = body.get('browser')
         if browser not in BROWSERS:
             raise InvalidInput('browser must be chrome, firefox or other')
         if record_from < record_start:
             raise InvalidInput('recording position is before the recording start')
         project = store.project(pid)
-        latency = recording_latency(store, project.read(), browser)
+        data = project.read()
+        if not any(t['id'] == track_id for t in data['tracks']):
+            raise InvalidInput('unknown track')
+        latency = recording_latency(store, data, browser)
         # The recording is heard `latency` seconds late, so sample s belongs at recordStart + s - latency.
-        start = record_from
-        offset = start - (record_start - latency)
+        placement = {'start': record_from, 'offset': record_from - (record_start - latency), 'length': None}
         info = {
             'kind': 'recording',
-            'status': 'uploading',
+            'status': 'recording',
+            'track': track_id,
+            'placement': placement,
             'hasVideo': has_video,
+            'mimeType': mime_type,
+            'sampleRate': sample_rate,
             'duration': None,
             'latency': latency,
             'browser': browser,
             'recordStart': record_start,
             'mediaStart': media_start,
-            'uploaded': [],
             'error': None,
         }
-        # Where the recording ends on the timeline, so it can go into the track's take as a piece.
-        until = None if duration is None else record_start + duration - latency
-        first = {'start': start, 'offset': offset, 'length': None}
-        take_id = store.add_take(pid, track_id, info, first, until)
-        return {'takeId': take_id, 'project': project.payload()}
+        return {'takeId': store.create_take(pid, info)}
 
-    def _upload(self, pid: str, tid: str, part: str) -> dict[str, Any]:
+    def _append(self, pid: str, tid: str, part: str, query: Query) -> dict[str, Any]:
         store = self.server.store
         project = store.project(pid)
-        info = project.take(tid)
-        if info['kind'] != 'recording' or info['status'] != 'uploading':
-            raise HttpError(409, 'this take is not waiting for an upload')
-        ctype = self.headers.get('Content-Type', '').split(';')[0].strip()
-        if part == 'capture':
-            if ctype != 'audio/wav':
-                raise HttpError(415, 'the captured audio must be a WAV file')
-            name = 'capture.wav'
-        else:
-            if ctype not in RECORDING_TYPES:
-                raise HttpError(415, 'unsupported recording format')
-            name = f'original.{RECORDING_TYPES[ctype]}'
-        self._save_body(project.take_dir(tid) / name, MAX_MEDIA)
-        with store.lock:
-            info = project.take(tid)
-            uploaded = sorted({*info['uploaded'], part})
-            done = set(uploaded) == {'capture', 'recording'}
-            info = store.update_take(
-                pid, tid, uploaded=uploaded, status='processing' if done else 'uploading'
-            )
-        if done:
-            self.server.jobs.submit('convert', project.id, tid)
-        return info
+        try:
+            at = int(query.get('at', [''])[0])
+        except ValueError:
+            raise InvalidInput('at must be a byte position') from None
+        if at < 0:
+            raise InvalidInput('at must be a byte position')
+        data = self.rfile.read(self._length(MAX_CHUNK))
+        try:
+            size = recording.append(store, project, tid, part, at, data, MAX_RECORDING)
+        except recording.AppendRejected as e:
+            raise HttpError(409, str(e), {'size': e.size}) from None
+        return {'size': size}
+
+    def _finish_recording(self, pid: str, tid: str) -> dict[str, Any]:
+        store = self.server.store
+        recording.finish(store, self.server.jobs, pid, tid)
+        project = store.project(pid)
+        return {'take': project.take(tid), 'project': project.payload()}
 
     def _import(self, pid: str, query: Query) -> dict[str, Any]:
         store = self.server.store

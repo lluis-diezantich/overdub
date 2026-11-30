@@ -70,16 +70,19 @@ export class Engine {
 
   message(data) {
     if (data.type === 'level') this.onLevel(data.level)
-    else if (data.type === 'samples') this.capture?.chunks.push(data.samples)
-    else if (data.type === 'done') this.capture?.resolve()
+    else if (data.type === 'samples') {
+      if (this.capture?.onSamples) this.capture.onSamples(data.samples)
+      else this.capture?.chunks.push(data.samples)
+    } else if (data.type === 'done') this.capture?.resolve()
   }
 
-  // Start capturing at a context time; returns the exact frame the capture starts on.
-  startCapture(time) {
+  // Start capturing at a context time; returns the exact frame the capture starts on. With `onSamples`,
+  // samples are handed over as they arrive instead of being kept.
+  startCapture(time, { onSamples = null } = {}) {
     const frame = Math.round(time * this.rate)
     let resolve
     const done = new Promise((r) => (resolve = r))
-    this.capture = { frame, chunks: [], done, resolve }
+    this.capture = { frame, chunks: [], done, resolve, onSamples }
     this.node.port.postMessage({ type: 'start', frame })
     return frame
   }

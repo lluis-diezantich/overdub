@@ -399,7 +399,33 @@ class Store:
         first_clip: dict[str, Any],
         until: float | None = None,
     ) -> str:
-        """Create a take's folder and put it on the track. Returns the take id.
+        """Create a take and put it on the track (see place_take). Returns the take id."""
+        with self.lock:
+            project = self.project(project_id)
+            if not any(t['id'] == track_id for t in project.read()['tracks']):
+                raise InvalidInput('unknown track')
+            take_id = self.create_take(project_id, {**info, 'placement': first_clip})
+            self.place_take(project_id, track_id, take_id, first_clip, until)
+            return take_id
+
+    def create_take(self, project_id: str, info: dict[str, Any]) -> str:
+        """Make a take's folder and take.json, without putting it in the project yet."""
+        with self.lock:
+            project = self.project(project_id)
+            take_id = new_id()
+            project.take_dir(take_id).mkdir(parents=True)
+            project.write_take({'id': take_id, 'created': now(), **info})
+            return take_id
+
+    def place_take(
+        self,
+        project_id: str,
+        track_id: str,
+        take_id: str,
+        first_clip: dict[str, Any],
+        until: float | None = None,
+    ) -> None:
+        """Put a take on a track.
 
         With `until` (where the recording ends on the timeline) and a take already on the track, the
         recording is added to that take as a piece, replacing whatever it covers. Otherwise it becomes
@@ -411,10 +437,6 @@ class Store:
             track = next((t for t in data['tracks'] if t['id'] == track_id), None)
             if track is None:
                 raise InvalidInput('unknown track')
-            take_id = new_id()
-            project.take_dir(take_id).mkdir(parents=True)
-            # The first placement is kept so a split-up take can be restored to how it was recorded.
-            project.write_take({'id': take_id, 'created': now(), **info, 'placement': first_clip})
             track['takes'].append({'id': take_id, 'clips': [first_clip]})
             base = next((k for k in track['takes'] if k['id'] == track['activeTakeId']), None)
             if base is not None and until is not None and until > first_clip['start']:
@@ -432,7 +454,6 @@ class Store:
             data['revision'] += 1
             data['updated'] = now()
             project.write(data)
-            return take_id
 
     def update_take(self, project_id: str, take_id: str, **changes: Any) -> dict[str, Any]:
         with self.lock:
@@ -456,7 +477,7 @@ class Store:
                     info = project.take(take_id)
                 except NotFound:
                     info = {}
-                if info.get('status') in ('uploading', 'processing') and not _stale(info):
+                if info.get('status') in ('recording', 'processing') and not _stale(info):
                     continue
                 shutil.rmtree(project.take_dir(take_id))
                 removed.append(take_id)

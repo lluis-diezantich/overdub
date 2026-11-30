@@ -125,3 +125,7 @@ The export panel has **Export video** and **Export audio**, and a **Separate tra
 ## D31 — Exported videos always show track names (2026-11-30, accepted, replaces the Track names option of D30)
 
 Every exported video has each track's name in the bottom-left corner of its tile (or of the frame, for separate tracks), so the option is gone.
+
+## D32 — Recordings stream to the server while they're made (2026-11-30, accepted, replaces D8)
+
+A recording is registered when it starts (`POST /takes`, status "recording", not yet on the timeline). The captured audio (raw 32-bit float samples, about once a second) and the camera file (every second, as MediaRecorder produces it) are appended to files in the take's folder (`POST /takes/<id>/append/<part>?at=<byte>`; a repeated piece is ignored and a gap is refused with where the file ends, so retries are safe). Stop finishes it (`POST /takes/<id>/finish`): the server works out the length from the audio, places the take as before and converts it. If the page never finishes a recording — a crash, a closed tab, a lost connection — the server finishes it with whatever arrived once nothing new has come for a minute (checked every minute and when the project is opened). A crash now loses at most a second or two, the browser no longer holds whole takes in memory, and the 2 GB upload limit no longer caps how long a take can be.

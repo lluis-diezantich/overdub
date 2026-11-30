@@ -463,3 +463,50 @@ test('a take plays pieces from each of its recordings once they are ready', () =
     ],
   )
 })
+
+import { StreamUpload } from './uploader.js'
+
+const bytes = (...values) => new Uint8Array(values)
+
+test('a recording is sent in order, in pieces of at least the minimum size', async () => {
+  const sent = []
+  const upload = new StreamUpload(async (at, blob) => sent.push([at, blob.size]), { minBytes: 4 })
+  upload.push(bytes(1, 2))
+  upload.push(bytes(3, 4, 5))
+  upload.push(bytes(6))
+  await upload.finish()
+  assert.deepEqual(sent, [
+    [0, 5],
+    [5, 1],
+  ])
+})
+
+test('a failed piece is retried, and one the server already has counts as sent', async () => {
+  let calls = 0
+  const sent = []
+  const upload = new StreamUpload(
+    async (at, blob) => {
+      calls++
+      if (calls === 1) throw Object.assign(new Error('offline'), { status: 0 })
+      if (calls === 2) throw Object.assign(new Error('have it'), { status: 409, data: { size: at + blob.size } })
+      sent.push(at)
+    },
+    { wait: async () => {} },
+  )
+  upload.push(bytes(1, 2))
+  upload.push(bytes(3))
+  await upload.finish()
+  assert.equal(calls, 3)
+  assert.deepEqual(sent, [2])
+})
+
+test('a piece that can never be sent is reported when finishing', async () => {
+  const upload = new StreamUpload(
+    async () => {
+      throw Object.assign(new Error('not recording'), { status: 400 })
+    },
+    { wait: async () => {} },
+  )
+  upload.push(bytes(1))
+  await assert.rejects(upload.finish(), /not recording/)
+})

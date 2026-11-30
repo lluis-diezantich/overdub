@@ -53,6 +53,15 @@ def decode(path: Path, channels: int = 1, sr: int = SR) -> np.ndarray:
     return data if channels == 1 else data.reshape(-1, channels)
 
 
+def decode_raw(path: Path, sample_rate: int, sr: int = SR) -> np.ndarray:
+    """Mono 32-bit float samples as streamed from the page, resampled to `sr`."""
+    if sample_rate == sr:
+        return np.fromfile(path, dtype='<f4')
+    cmd = ['ffmpeg', '-v', 'error', '-f', 'f32le', '-ar', str(sample_rate), '-ac', '1', '-i', str(path)]
+    out = run([*cmd, '-ar', str(sr), '-f', 'f32le', '-'])
+    return np.frombuffer(out, dtype='<f4')
+
+
 def write_wav(path: Path, samples: np.ndarray, sr: int = SR) -> None:
     """Write 32-bit float WAV, the internal audio format."""
     data = np.ascontiguousarray(samples, dtype='<f4')
@@ -136,7 +145,9 @@ def stream_start(info: dict[str, Any], kind: str) -> float | None:
 
 def convert_recording(project: Project, take_id: str, info: dict[str, Any], job: Job) -> dict[str, Any]:
     folder = project.take_dir(take_id)
-    capture = decode(folder / 'capture.wav')
+    # Streamed recordings are raw samples; capture.wav is from before they were streamed.
+    raw = folder / 'capture.f32'
+    capture = decode_raw(raw, info.get('sampleRate', SR)) if raw.exists() else decode(folder / 'capture.wav')
     if len(capture) < SR // 10:
         raise JobFailed('the recording is empty')
     duration = len(capture) / SR
@@ -144,10 +155,11 @@ def convert_recording(project: Project, take_id: str, info: dict[str, Any], job:
     write_peaks(folder / 'peaks.json', capture)
     job.report(0.2)
     changes: dict[str, Any] = {'duration': duration}
-    if not info.get('hasVideo'):
-        return changes
+    original = next((p for p in folder.glob('original.*') if p.stat().st_size > 0), None)
+    if not info.get('hasVideo') or original is None:
+        # A recording cut short before any camera data arrived still keeps its sound.
+        return {**changes, 'hasVideo': False}
 
-    original = next(folder.glob('original.*'))
     meta = probe(original)
     a0 = stream_start(meta, 'audio')
     v0 = stream_start(meta, 'video')
