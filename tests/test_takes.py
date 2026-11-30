@@ -18,9 +18,16 @@ def project(client: Client) -> dict[str, Any]:
     return project
 
 
-def new_take(client: Client, project: dict[str, Any], **body: Any) -> tuple[dict[str, Any], str]:
+def new_take(client: Client, project: dict[str, Any], **extra: Any) -> tuple[dict[str, Any], str]:
     project, track_id = with_track(client, project)
-    body = {'trackId': track_id, 'recordStart': 0.0, 'recordFrom': 0.0, 'hasVideo': True} | body
+    body = {
+        'trackId': track_id,
+        'recordStart': 0.0,
+        'recordFrom': 0.0,
+        'hasVideo': True,
+        'browser': 'firefox',
+    }
+    body |= extra
     code, out = client.json('POST', f'/api/projects/{project["id"]}/takes', body)
     assert code == 201, out
     return out['project'], out['takeId']
@@ -35,7 +42,8 @@ def upload(client: Client, pid: str, tid: str, part: str, ctype: str, data: byte
 
 def test_new_take_is_placed_with_latency_correction(client: Client, project: dict[str, Any]) -> None:
     latency = {'seconds': 0.03, 'spreadMs': 1, 'clicks': 8, 'browser': 'x', 'measured': 'today'}
-    client.json('PUT', '/api/settings', {'latency': latency})
+    client.json('PUT', '/api/calibration/firefox', latency)
+    client.json('PUT', '/api/calibration/chrome', latency | {'seconds': 0.5})
     body = editable(project) | {'latencyAdjustMs': 5}
     _, project = client.json('PUT', f'/api/projects/{project["id"]}', body)
 
@@ -53,7 +61,13 @@ def test_new_take_is_placed_with_latency_correction(client: Client, project: dic
 
 
 def test_take_needs_a_known_track(client: Client, project: dict[str, Any]) -> None:
-    body = {'trackId': 'aaaaaaaaaaaa', 'recordStart': 0, 'recordFrom': 0, 'hasVideo': True}
+    body = {
+        'trackId': 'aaaaaaaaaaaa',
+        'recordStart': 0,
+        'recordFrom': 0,
+        'hasVideo': True,
+        'browser': 'chrome',
+    }
     code, out = client.json('POST', f'/api/projects/{project["id"]}/takes', body)
     assert code == 400
     assert 'track' in out['error']

@@ -126,14 +126,29 @@ def test_unknown_routes_are_404(client: Client) -> None:
     assert client.json('DELETE', '/api/projects')[0] == 404
 
 
-def test_settings_round_trip_and_validation(client: Client) -> None:
-    assert client.json('GET', '/api/settings') == (200, {'latency': None})
-    latency = {'seconds': 0.023, 'spreadMs': 0.4, 'clicks': 16, 'browser': 'Chrome', 'measured': '2026-11-30'}
-    code, settings = client.json('PUT', '/api/settings', {'latency': latency})
+def test_calibration_is_saved_per_browser(client: Client) -> None:
+    assert client.json('GET', '/api/settings') == (200, {'calibration': {}})
+    chrome = {
+        'seconds': 0.0726,
+        'spreadMs': 0.01,
+        'clicks': 16,
+        'browser': 'Chrome 142',
+        'measured': '2026-11-30',
+    }
+    firefox = chrome | {
+        'seconds': 0.0765,
+        'browser': 'Firefox 145',
+        'micOpenSeconds': 41.5,
+        'outputLatencyMs': 12,
+    }
+    assert client.json('PUT', '/api/calibration/chrome', chrome)[0] == 200
+    code, settings = client.json('PUT', '/api/calibration/firefox', firefox)
     assert code == 200
-    assert settings['latency']['seconds'] == 0.023
-    code, _ = client.json('PUT', '/api/settings', {'latency': latency | {'seconds': 3}})
-    assert code == 400
+    assert settings['calibration']['chrome']['seconds'] == 0.0726
+    assert settings['calibration']['chrome']['micOpenSeconds'] is None
+    assert settings['calibration']['firefox']['outputLatencyMs'] == 12
+    assert client.json('PUT', '/api/calibration/firefox', chrome | {'seconds': 3})[0] == 400
+    assert client.json('PUT', '/api/calibration/safari', chrome)[0] == 404
 
 
 def test_status_reports_ffmpeg(client: Client) -> None:

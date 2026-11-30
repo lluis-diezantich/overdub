@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { clickTimes, formatTime } from './music.js'
 import { encodeWav } from './wav.js'
 import { checkInput, checkOutput } from './devices.js'
-import { browserName, calibrationTimes, judge } from './calibration.js'
+import { browserFamily, browserName, calibrationTimes, judge } from './calibration.js'
 import { editable, freeGridSlot, newId, newTrack } from './project-state.js'
 import { pickMimeType, placement } from './recorder.js'
 
@@ -71,6 +71,12 @@ test('calibration results are judged on clicks found and consistency', () => {
   assert.equal(judge({ found: 8, clicks: 16, latencyMs: 20, spreadMs: 0.1 }).ok, false)
   assert.equal(judge({ found: 16, clicks: 16, latencyMs: 20, spreadMs: 4 }).ok, false)
   assert.equal(judge({ found: 0, clicks: 16 }).ok, false)
+})
+
+test('calibrations are kept per browser family', () => {
+  assert.equal(browserFamily('Mozilla/5.0 (Macintosh) Gecko/20100101 Firefox/145.0'), 'firefox')
+  assert.equal(browserFamily('Mozilla/5.0 AppleWebKit Chrome/142.0.0.0 Safari/537.36'), 'chrome')
+  assert.equal(browserFamily('Mozilla/5.0 Version/18.0 Safari/605.1.15'), 'other')
 })
 
 test('browser names are short', () => {

@@ -392,9 +392,13 @@ class Store:
 
     def settings(self) -> dict[str, Any]:
         try:
-            return read_json(self.settings_file)
+            settings = read_json(self.settings_file)
         except NotFound:
-            return {'latency': None}
+            settings = {}
+        # Before calibrations were kept per browser there was a single `latency`; it can't be assigned.
+        settings.pop('latency', None)
+        settings.setdefault('calibration', {})
+        return settings
 
     def save_settings(self, settings: dict[str, Any]) -> None:
         with self.lock:

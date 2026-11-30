@@ -3,6 +3,7 @@ import { h, toast } from '../dom.js'
 import { checkInput, checkOutput, openStream, outputLabel } from '../devices.js'
 import { Engine } from '../engine.js'
 import { formatTime } from '../music.js'
+import { browserFamily } from '../calibration.js'
 import { newTrack, ProjectState } from '../project-state.js'
 import { TakeRecorder } from '../recorder.js'
 
@@ -44,7 +45,7 @@ export async function projectView(root, projectId) {
       deviceList.replaceChildren(
         ...[input, output].filter((c) => c.level !== 'ok').map((c) => h(`li.${c.level}`, c.message)),
       )
-      if (!settings.latency) {
+      if (!settings.calibration[browserFamily(navigator.userAgent)]) {
         deviceList.append(
           h(
             'li.unknown',
@@ -104,6 +105,7 @@ export async function projectView(root, projectId) {
           recordFrom: take.recordFrom,
           mediaStart: take.mediaStart,
           hasVideo: take.hasVideo,
+          browser: browserFamily(navigator.userAgent),
         })
         state.set(res.project)
         return res.takeId

@@ -57,8 +57,12 @@ class App(ThreadingHTTPServer):
         self.status = status
 
 
-def recording_latency(store: Store, project: dict[str, Any]) -> float:
-    calibration = store.settings().get('latency') or {}
+BROWSERS = ('chrome', 'firefox', 'other')
+
+
+def recording_latency(store: Store, project: dict[str, Any], browser: str) -> float:
+    """Browsers have different delays on the same laptop, so each has its own calibration."""
+    calibration = store.settings().get('calibration', {}).get(browser) or {}
     return float(calibration.get('seconds', 0.0)) + project['latencyAdjustMs'] / 1000
 
 
@@ -169,9 +173,8 @@ class Handler(BaseHTTPRequestHandler):
     def _put(self, parts: list[str], _: Query) -> bool:
         store = self.server.store
         match parts:
-            case ['api', 'settings']:
-                store.save_settings(self._settings(obj(self._json_body(), 'settings')))
-                self._json(200, store.settings())
+            case ['api', 'calibration', browser] if browser in BROWSERS:
+                self._json(200, self._save_calibration(browser, obj(self._json_body(), 'calibration')))
             case ['api', 'projects', pid]:
                 self._json(200, store.update(pid, obj(self._json_body(), 'project')))
             case ['api', 'projects', pid, 'takes', tid, ('recording' | 'capture') as part]:
@@ -203,10 +206,13 @@ class Handler(BaseHTTPRequestHandler):
         record_from = number(body.get('recordFrom'), 'recording position', 0, 6 * 3600)
         has_video = boolean(body.get('hasVideo'), 'has video')
         media_start = number(body.get('mediaStart', 0), 'camera start', -60, 60)
+        browser = body.get('browser')
+        if browser not in BROWSERS:
+            raise InvalidInput('browser must be chrome, firefox or other')
         if record_from < record_start:
             raise InvalidInput('recording position is before the recording start')
         project = store.project(pid)
-        latency = recording_latency(store, project.read())
+        latency = recording_latency(store, project.read(), browser)
         # The recording is heard `latency` seconds late, so sample s belongs at recordStart + s - latency.
         start = record_from
         offset = start - (record_start - latency)
@@ -216,6 +222,7 @@ class Handler(BaseHTTPRequestHandler):
             'hasVideo': has_video,
             'duration': None,
             'latency': latency,
+            'browser': browser,
             'recordStart': record_start,
             'mediaStart': media_start,
             'uploaded': [],
@@ -310,18 +317,27 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             path.unlink(missing_ok=True)
 
-    def _settings(self, body: dict[str, Any]) -> dict[str, Any]:
-        latency = body.get('latency')
-        if latency is not None:
-            latency = obj(latency, 'latency')
-            latency = {
-                'seconds': number(latency.get('seconds'), 'latency', 0, 1),
-                'spreadMs': number(latency.get('spreadMs'), 'latency spread', 0, 1000),
-                'clicks': int(number(latency.get('clicks'), 'click count', 1, 1000)),
-                'browser': text(latency.get('browser'), 'browser', 200),
-                'measured': text(latency.get('measured'), 'date', 40),
-            }
-        return {**self.server.store.settings(), 'latency': latency}
+    def _save_calibration(self, browser: str, body: dict[str, Any]) -> dict[str, Any]:
+        def optional(key: str, what: str) -> float | None:
+            return None if body.get(key) is None else number(body.get(key), what, 0, 10_000)
+
+        calibration = {
+            'seconds': number(body.get('seconds'), 'latency', 0, 1),
+            'spreadMs': number(body.get('spreadMs'), 'latency spread', 0, 1000),
+            'clicks': int(number(body.get('clicks'), 'click count', 1, 1000)),
+            'browser': text(body.get('browser'), 'browser', 200),
+            'measured': text(body.get('measured'), 'date', 40),
+            # Details the browser reports, kept to understand delays that change between sessions.
+            'micOpenSeconds': optional('micOpenSeconds', 'microphone open time'),
+            'outputLatencyMs': optional('outputLatencyMs', 'output latency'),
+            'baseLatencyMs': optional('baseLatencyMs', 'base latency'),
+        }
+        store = self.server.store
+        with store.lock:
+            settings = store.settings()
+            settings.setdefault('calibration', {})[browser] = calibration
+            store.save_settings(settings)
+        return settings
 
     # --- plumbing
 

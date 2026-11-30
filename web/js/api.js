@@ -22,7 +22,7 @@ const p = (id) => `/api/projects/${id}`
 export const api = {
   status: () => call('GET', '/api/status'),
   settings: () => call('GET', '/api/settings'),
-  saveSettings: (settings) => call('PUT', '/api/settings', settings),
+  saveCalibration: (browser, calibration) => call('PUT', `/api/calibration/${browser}`, calibration),
   projects: () => call('GET', '/api/projects'),
   createProject: (body) => call('POST', '/api/projects', body),
   openProject: (id) => call('POST', `${p(id)}/open`),

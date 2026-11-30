@@ -34,3 +34,9 @@ export function browserName(userAgent) {
   if (chrome) return `Chrome ${chrome[1]}`
   return userAgent.slice(0, 60)
 }
+
+export function browserFamily(userAgent) {
+  if (/Firefox\//.test(userAgent)) return 'firefox'
+  if (/Chrome\//.test(userAgent)) return 'chrome'
+  return 'other'
+}
