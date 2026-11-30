@@ -28,7 +28,6 @@ export class ExportPanel {
     this.projectId = projectId
     this.project = project
     this.separate = h('input', { type: 'checkbox' })
-    this.labels = h('input', { type: 'checkbox', checked: true })
     this.videoButton = h('button', { onclick: () => this.start('video') }, 'Export video')
     this.audioButton = h('button', { onclick: () => this.start('audio') }, 'Export audio')
     this.bar = h('div.progress-fill')
@@ -48,7 +47,6 @@ export class ExportPanel {
           this.separate,
           ' Separate tracks',
         ),
-        h('label', { title: 'Show each track’s name on its video' }, this.labels, ' Track names'),
       ),
       h('div.buttons', this.videoButton, this.audioButton),
       h('div.progress', this.bar),
@@ -74,7 +72,8 @@ export class ExportPanel {
   async start(kind) {
     const project = this.project()
     const body = { kind, separate: this.separate.checked }
-    if (kind === 'video' && this.labels.checked) {
+    // Videos always show each track's name.
+    if (kind === 'video') {
       body.labels = Object.fromEntries(gridTracks(project.tracks).map((t) => [t.id, labelImage(t.name)]))
     }
     this.busy(true)

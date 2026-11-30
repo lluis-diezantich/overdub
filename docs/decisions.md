@@ -121,3 +121,7 @@ The page keeps a set of selected tracks and a list of selected pieces (by what t
 ## D30 — Two export buttons and a "Separate tracks" box (2026-11-30, accepted, simplifies D29)
 
 The export panel has **Export video** and **Export audio**, and a **Separate tracks** box. Together: one split-screen MP4, or one WAV of the mix. Separate: one full-frame MP4 per track with video (D29), or one WAV per audible track, each with only its own sound and as long as the project, for mixing or editing elsewhere. The split-screen video always has the thin border between tiles (a single tile fills the frame), so the Border option is gone. Track names apply to both kinds of video.
+
+## D31 — Exported videos always show track names (2026-11-30, accepted, replaces the Track names option of D30)
+
+Every exported video has each track's name in the bottom-left corner of its tile (or of the frame, for separate tracks), so the option is gone.
