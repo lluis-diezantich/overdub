@@ -89,3 +89,15 @@ The Homebrew ffmpeg build has no text drawing (`drawtext`), so the page draws ea
 ## D22 — Chrome only, for now (2026-11-30, accepted, replaces the Firefox part of D15)
 
 The app is only made and tested for Chrome. D15 kept Firefox for everything except recording, but keeping it working meant extra code (such as reconnecting a microphone running at a different sample rate) and browser tests that need a virtual sound device on the CI machine, for a browser that isn't used. Other browsers now show a banner saying the app is made for Chrome; recording and calibration stay turned off in them. The data still keeps calibrations per browser, so adding a browser back later doesn't change the file format.
+
+## D23 — Takes can be split into pieces (2026-11-30, accepted, widens D4)
+
+Splitting, deleting a piece, joining and restoring now use the clip list D4 left room for: each piece is a clip of the same take, moved and trimmed on its own, so audio and video always follow together. "Join with next piece" merges a piece with the one that follows it in the recording, bringing back anything cut out between them, at the first piece's position. "Restore whole take" goes back to the take's first placement, now kept in `take.json` as `placement`. Every edit is a normal project change, so undo covers it. In the export each piece is a separate input of the same recording laid over its tile from its start time; between pieces the tile holds the last frame, dimmed. This brings "splitting takes" into version 1; crossfades and comping stay out.
+
+## D24 — Every piece fades in and out over 5 ms (2026-11-30, accepted)
+
+A cut in the middle of a sound clicks, so every piece (and every loop repeat) fades in and out over 5 ms, or half its length if shorter, in playback and in the export mix alike. It's short enough not to soften the attack of a note noticeably. These are only there to stop clicks at cuts; crossfades are still out of scope.
+
+## D25 — The playback loop is not saved and not undoable (2026-11-30, accepted)
+
+The loop (drag on the ruler, L or the Loop button to turn it on and off, right-click the ruler to remove it) is a practice aid, not part of the project, so it isn't saved, isn't in undo, and doesn't affect recording or export. Repeats are scheduled a second ahead on the audio clock, so the jump back is seamless.

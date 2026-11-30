@@ -1,6 +1,7 @@
 import { h } from './dom.js'
 import { clipEnd } from './playback.js'
 import { dragClip, hitClip, peakBetween, rulerTicks, scrollBy, timeToX, xToTime, zoomAt } from './timeline.js'
+import { dragLoop, hitLoop, makeLoop } from './loop.js'
 
 export const RULER = 28
 export const ROW = 76
@@ -11,8 +12,20 @@ const PENDING_LENGTH = 2
 
 // Ruler, waveforms, playhead and clip dragging, drawn on one canvas that covers only the visible part.
 export class TimelineView {
-  constructor({ project, position, recording, selected, onSeek, onSelect, onClip, peaksUrl }) {
-    Object.assign(this, { project, position, recording, selected, onSeek, onSelect, onClip, peaksUrl })
+  constructor({ project, position, recording, selected, loop, onSeek, onSelect, onClip, onLoop, onMenu, peaksUrl }) {
+    Object.assign(this, {
+      project,
+      position,
+      recording,
+      selected,
+      loop,
+      onSeek,
+      onSelect,
+      onClip,
+      onLoop,
+      onMenu,
+      peaksUrl,
+    })
     this.view = { left: 0, pxPerSec: 40 }
     this.peaks = new Map()
     this.drag = null
@@ -23,6 +36,7 @@ export class TimelineView {
     this.canvas.addEventListener('pointerup', (e) => this.up(e))
     this.canvas.addEventListener('pointercancel', () => (this.drag = null))
     this.canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false })
+    this.canvas.addEventListener('contextmenu', (e) => this.menu(e))
     new ResizeObserver(() => this.resize()).observe(this.el)
   }
 
@@ -91,11 +105,14 @@ export class TimelineView {
   }
 
   down(e) {
+    if (e.button !== 0) return
     const { x, lane } = this.lanePoint(e)
     if (lane < 0) {
-      this.drag = { mode: 'seek' }
+      // On the ruler: drag a loop's edges or middle, drag elsewhere to make a loop, or click to move the playhead.
       this.canvas.setPointerCapture(e.pointerId)
-      this.onSeek(Math.max(0, xToTime(x, this.view)))
+      const loop = this.loop()
+      const mode = hitLoop(loop, x, this.view)
+      this.drag = mode ? { mode: `loop-${mode}`, startX: x, original: loop } : { mode: 'ruler', startX: x }
       return
     }
     const { track, g, index, mode } = this.hit(e)
@@ -111,23 +128,49 @@ export class TimelineView {
     const { x } = this.lanePoint(e)
     const drag = this.drag
     if (!drag) {
+      if (this.lanePoint(e).lane < 0) {
+        const loopMode = hitLoop(this.loop(), x, this.view)
+        this.canvas.style.cursor = loopMode === 'move' ? 'grab' : loopMode ? 'ew-resize' : 'text'
+        return
+      }
       const { mode } = this.hit(e)
       this.canvas.style.cursor = mode === 'move' ? 'grab' : mode ? 'ew-resize' : 'default'
       return
     }
-    if (drag.mode === 'seek') return this.onSeek(Math.max(0, xToTime(x, this.view)))
     const delta = (x - drag.startX) / this.view.pxPerSec
     const options = { snap: !e.altKey, project: this.project() }
+    if (drag.mode === 'ruler' || drag.mode === 'loop-new') {
+      if (drag.mode === 'ruler' && Math.abs(x - drag.startX) < 4) return
+      drag.mode = 'loop-new'
+      return this.onLoop(makeLoop(xToTime(drag.startX, this.view), xToTime(x, this.view), options))
+    }
+    if (drag.mode.startsWith('loop-')) {
+      return this.onLoop(dragLoop(drag.original, drag.mode.slice(5), delta, options))
+    }
     drag.draft = dragClip(drag.original, drag.g.duration, drag.mode, delta, options)
   }
 
   up(e) {
     const drag = this.drag
     this.drag = null
-    if (!drag || drag.mode === 'seek') return
+    if (!drag) return
     this.canvas.releasePointerCapture(e.pointerId)
+    if (drag.mode === 'ruler') return this.onSeek(Math.max(0, xToTime(drag.startX, this.view)))
+    if (drag.mode.startsWith('loop-')) return
     if (JSON.stringify(drag.draft) !== JSON.stringify(drag.original)) {
       this.onClip(drag.trackId, drag.takeId, drag.index, drag.draft)
+    }
+  }
+
+  menu(e) {
+    e.preventDefault()
+    const { x, lane } = this.lanePoint(e)
+    if (lane < 0) return this.onMenu({ kind: 'ruler', event: e })
+    const { track, g, index } = this.hit(e)
+    if (!track) return
+    this.onSelect(track.id)
+    if (g && index != null) {
+      this.onMenu({ kind: 'clip', trackId: track.id, take: g.take, index, time: xToTime(x, this.view), event: e })
     }
   }
 
@@ -160,9 +203,25 @@ export class TimelineView {
       ctx.fillStyle = 'rgb(232 85 63 / 0.35)'
       ctx.fillRect(x0, RULER + lane * ROW + PAD, x1 - x0, ROW - 2 * PAD)
     }
+    this.drawLoop()
     const px = timeToX(this.position(), view)
     ctx.fillStyle = '#e9e6df'
     ctx.fillRect(Math.max(0, Math.round(px) - 1), 0, 2, height)
+  }
+
+  drawLoop() {
+    const loop = this.loop()
+    if (!loop) return
+    const { ctx, height, view } = this
+    const x0 = timeToX(loop.start, view)
+    const x1 = timeToX(loop.end, view)
+    ctx.fillStyle = loop.active ? 'rgb(108 195 168 / 0.55)' : 'rgb(154 152 144 / 0.35)'
+    ctx.fillRect(x0, 0, x1 - x0, 6)
+    ctx.fillStyle = loop.active ? 'rgb(108 195 168 / 0.08)' : 'rgb(154 152 144 / 0.05)'
+    ctx.fillRect(x0, 6, x1 - x0, height - 6)
+    ctx.fillStyle = loop.active ? '#6cc3a8' : '#9a9890'
+    ctx.fillRect(Math.round(x0), 0, 1, height)
+    ctx.fillRect(Math.round(x1) - 1, 0, 1, height)
   }
 
   drawRuler(project) {

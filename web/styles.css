@@ -510,3 +510,29 @@ label.button {
 label.button:hover {
   border-color: var(--muted);
 }
+
+.menu {
+  position: fixed;
+  z-index: 10;
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  min-width: 200px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+
+.menu button {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 7px 12px;
+}
+
+.menu button:hover:not(:disabled),
+.menu button:focus-visible {
+  background: var(--line);
+}

@@ -75,8 +75,14 @@ def plan(project: Project) -> list[Part]:
     return [p for p in parts if p.length > 0]
 
 
+FADE = 0.005
+
+
 def mix(parts: list[Part], sr: int = SR) -> np.ndarray:
-    """Stereo mix of the parts at their timeline positions and volumes; mono takes go to both sides."""
+    """Stereo mix of the parts at their timeline positions and volumes; mono takes go to both sides.
+
+    Each part fades in and out over 5 ms, as in the browser, so cuts don't click.
+    """
     length = max((p.start + p.length for p in parts), default=0.0)
     out = np.zeros((math.ceil(length * sr), 2), dtype=np.float32)
     for part in parts:
@@ -85,10 +91,15 @@ def mix(parts: list[Part], sr: int = SR) -> np.ndarray:
         if audio.ndim == 1:
             audio = np.repeat(audio[:, None], 2, axis=1)
         first = round(part.clip['offset'] * sr)
-        src = audio[first : first + round(part.length * sr)]
+        src = audio[first : first + round(part.length * sr)] * part.volume
+        fade = min(round(FADE * sr), len(src) // 2)
+        if fade:
+            ramp = np.linspace(0, 1, fade, endpoint=False, dtype=np.float32)[:, None]
+            src[:fade] *= ramp
+            src[len(src) - fade :] *= ramp[::-1]
         dst = round(part.start * sr)
         src = src[: len(out) - dst]
-        out[dst : dst + len(src)] += src * part.volume
+        out[dst : dst + len(src)] += src
     return out
 
 
@@ -105,51 +116,80 @@ def grid_layout(count: int) -> tuple[int, int]:
     return 4, 2
 
 
-def video_parts(parts: list[Part]) -> list[Part]:
-    """One tile per track with video, in grid order."""
-    tiles = [p for p in parts if p.info.get('hasVideo')]
-    if len({p.track_id for p in tiles}) != len(tiles):
-        raise JobFailed('takes split into several pieces cannot be exported as video yet')
-    return sorted(tiles, key=lambda p: p.grid_slot)
+@dataclass
+class Tile:
+    track_id: str
+    parts: list[Part]
+
+
+def video_tiles(parts: list[Part]) -> list[Tile]:
+    """One tile per track with video, in grid order, holding that track's pieces in time order."""
+    tiles: dict[str, Tile] = {}
+    for part in parts:
+        if part.info.get('hasVideo'):
+            tiles.setdefault(part.track_id, Tile(part.track_id, [])).parts.append(part)
+    for tile in tiles.values():
+        tile.parts.sort(key=lambda p: p.start)
+    return sorted(tiles.values(), key=lambda t: t.parts[0].grid_slot)
+
+
+def segment_filter(part: Part, size: tuple[int, int], lead: float, hold: float, shift_to_start: bool) -> str:
+    """One piece of a tile: its stretch of the recording, cropped to fill, holding its first frame for
+    `lead` seconds before and its last frame for `hold` seconds after, dimmed while holding."""
+    w, h = size
+    start, end, offset = part.start, part.start + part.length, part.clip['offset']
+    chain = [
+        align_filter(part.info.get('videoShift', 0.0), None),
+        f'trim=start={offset:.6f}:end={offset + part.length:.6f}',
+        'setpts=PTS-STARTPTS',
+        f'scale={w}:{h}:force_original_aspect_ratio=increase',
+        f'crop={w}:{h}',
+        'setsar=1',
+        f'tpad=start_duration={lead:.6f}:start_mode=clone:stop_duration={hold:.6f}:stop_mode=clone',
+    ]
+    if shift_to_start:
+        chain.append(f'setpts=PTS+{start:.6f}/TB')
+    chain.append(f"colorchannelmixer=rr=0.25:gg=0.25:bb=0.25:enable='lt(t,{start:.6f})+gte(t,{end:.6f})'")
+    return ','.join(chain)
 
 
 def video_command(
-    parts: list[Part], length: float, audio: Path, out: Path, border: bool, labels: dict[str, Path]
+    tiles: list[Tile], length: float, audio: Path, out: Path, border: bool, labels: dict[str, Path]
 ) -> list[str]:
-    """ffmpeg command for the grid video: every tile cropped to fill, dimmed outside its clip."""
-    cols, rows = grid_layout(len(parts))
+    """ffmpeg command for the grid video: every tile cropped to fill, dimmed outside its pieces.
+
+    Each piece of a split take is a separate input of the same recording, laid over the tile from its
+    start time, so a later piece covers the held last frame of the one before.
+    """
+    cols, rows = grid_layout(len(tiles))
     tile_w, tile_h = WIDTH // cols, HEIGHT // rows
     pad = BORDER if border else 0
-    inner_w, inner_h = (tile_w - 2 * pad) // 2 * 2, (tile_h - 2 * pad) // 2 * 2
+    size = ((tile_w - 2 * pad) // 2 * 2, (tile_h - 2 * pad) // 2 * 2)
     inputs: list[str] = []
     filters = [
         f'color=c={BORDER_COLOR if border else "black"}:s={WIDTH}x{HEIGHT}:r={PREVIEW_FPS}:d={length:.3f}[bg]'
     ]
     last = 'bg'
-    for i, part in enumerate(parts):
-        original = next(part.folder.glob('original.*'))
-        inputs += ['-i', str(original)]
-        start, end, offset = part.start, part.start + part.length, part.clip['offset']
-        filters.append(
-            f'[{i}:v]{align_filter(part.info.get("videoShift", 0.0), None)},'
-            f'trim=start={offset:.6f}:end={offset + part.length:.6f},setpts=PTS-STARTPTS,'
-            f'scale={inner_w}:{inner_h}:force_original_aspect_ratio=increase,crop={inner_w}:{inner_h},setsar=1,'
-            f'tpad=start_duration={start:.6f}:start_mode=clone:stop_duration={max(0.0, length - end):.6f}'
-            f':stop_mode=clone,'
-            f"colorchannelmixer=rr=0.25:gg=0.25:bb=0.25:enable='lt(t,{start:.6f})+gte(t,{end:.6f})'[t{i}]"
-        )
+    n = 0
+    for i, tile in enumerate(tiles):
         x, y = (i % cols) * tile_w + pad, (i // cols) * tile_h + pad
-        filters.append(f'[{last}][t{i}]overlay=x={x}:y={y}:eof_action=pass[o{i}]')
-        last = f'o{i}'
-    n = len(parts)
-    for j, part in enumerate(p for p in parts if p.track_id in labels):
-        index = parts.index(part)
-        inputs += ['-i', str(labels[part.track_id])]
+        for j, part in enumerate(tile.parts):
+            inputs += ['-i', str(next(part.folder.glob('original.*')))]
+            following = tile.parts[j + 1].start if j + 1 < len(tile.parts) else length
+            hold = max(0.0, following - (part.start + part.length))
+            lead = part.start if j == 0 else 0.0
+            filters.append(f'[{n}:v]{segment_filter(part, size, lead, hold, j > 0)}[s{n}]')
+            filters.append(f'[{last}][s{n}]overlay=x={x}:y={y}:eof_action=pass[o{n}]')
+            last = f'o{n}'
+            n += 1
+    for j, tile in enumerate(t for t in tiles if t.track_id in labels):
+        index = tiles.index(tile)
+        inputs += ['-i', str(labels[tile.track_id])]
         x = (index % cols) * tile_w + pad + LABEL_MARGIN
         y = (index // cols) * tile_h + tile_h - pad - LABEL_MARGIN
         filters.append(f'[{last}][{n + j}:v]overlay=x={x}:y={y}-h[l{j}]')
         last = f'l{j}'
-    audio_index = n + sum(1 for p in parts if p.track_id in labels)
+    audio_index = n + sum(1 for t in tiles if t.track_id in labels)
     inputs += ['-i', str(audio)]
     return [
         'ffmpeg', '-v', 'error', '-y', *inputs,
@@ -210,14 +250,14 @@ def run_export(project: Project, job: Job, labels_dir: Path | None) -> dict[str,
         if fmt == 'audio':
             write_wav(tmp, audio)
         else:
-            tiles = video_parts(parts)
+            tiles = video_tiles(parts)
             if not tiles:
                 raise JobFailed('none of the audible tracks has video; export audio only instead')
             mix_file = project.exports_dir / '.mix.wav'
             write_wav(mix_file, audio)
             labels = {}
             if labels_dir:
-                labels = {p.track_id: labels_dir / f'{p.track_id}.png' for p in tiles}
+                labels = {t.track_id: labels_dir / f'{t.track_id}.png' for t in tiles}
                 labels = {k: v for k, v in labels.items() if v.is_file()}
             try:
                 cmd = video_command(tiles, length, mix_file, tmp, job.params.get('border', False), labels)

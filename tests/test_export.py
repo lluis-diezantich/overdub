@@ -18,6 +18,8 @@ from takestack.store import Project, Store
 from .conftest import Client
 from .test_media import clicks, make_recording
 
+FADE_SAMPLES = round(0.005 * SR)
+
 
 def track(i: int, **fields: Any) -> dict[str, Any]:
     return {
@@ -63,11 +65,16 @@ def test_mix_places_takes_at_their_clip_positions_and_volumes(store: Store) -> N
 
     out = mix(plan(project))
 
+    f = FADE_SAMPLES
     assert out.shape == (round(2.5 * SR), 2)
     assert np.all(out[:SR] == 0)
-    assert np.allclose(out[SR : round(1.5 * SR)], 0.25)
-    assert np.allclose(out[round(1.5 * SR) : 2 * SR], [0.35, 0.15])
-    assert np.allclose(out[2 * SR :], [0.1, -0.1])
+    assert np.allclose(out[SR + f : round(1.5 * SR)], 0.25)
+    assert np.allclose(out[round(1.5 * SR) + f : 2 * SR - f], [0.35, 0.15])
+    assert np.allclose(out[2 * SR + f : -f], [0.1, -0.1])
+    # Every piece fades in and out over 5 ms.
+    assert out[SR, 0] == 0
+    assert out[SR + f // 2, 0] == pytest.approx(0.125, abs=0.002)
+    assert abs(out[-1, 0]) < 0.001
 
 
 def test_plan_follows_mute_and_solo(store: Store) -> None:
@@ -102,7 +109,8 @@ def test_audio_export_is_the_exact_mix(store: Store) -> None:
     out = decode(project.exports_dir / result['file'], channels=2)
     assert result['file'].startswith('Song one two ')
     assert result['clipped'] is False
-    assert np.array_equal(out[round(0.25 * SR) :, 0], audio)
+    f = FADE_SAMPLES
+    assert np.array_equal(out[round(0.25 * SR) + f : -f, 0], audio[f:-f])
     assert not any(f.name.startswith('.') for f in project.exports_dir.iterdir())
 
 
@@ -162,6 +170,27 @@ def test_video_export_places_each_tile_in_time(store: Store) -> None:
     assert int(np.argmax(brightness(out, '960:1080:960:0'))) == 60
     # Before its clip starts the left tile shows its first frame, dimmed.
     assert brightness(out, '960:1080:0:0')[30] < 40
+
+
+def test_split_take_exports_each_piece_at_its_position(store: Store) -> None:
+    project = project_with(store, track(0))
+    take_id = recorded_take(store, project, track(0)['id'], flash_at=1.0)
+    data = project.read()
+    # Keep the first 0.8 s where it is, and move the rest (with the flash at 1.0 s) to start at 2.0 s.
+    data['tracks'][0]['takes'][0]['clips'] = [
+        {'start': 0.0, 'offset': 0.0, 'length': 0.8},
+        {'start': 2.0, 'offset': 0.8, 'length': 1.5},
+    ]
+    project.write(data)
+    assert project.take(take_id)['placement'] == {'start': 0, 'offset': 0, 'length': None}
+
+    result = export_runner(store)(Job('j', 'export', project.id, 'video', {'format': 'video'}))
+
+    frames = brightness(project.exports_dir / result['file'], '1920:1080:0:0')
+    assert len(frames) == pytest.approx(105, abs=1)
+    assert int(np.argmax(frames)) == 66
+    # Between the pieces the tile holds the first piece's last frame, dimmed.
+    assert frames[45] < frames[10] / 2 + 1
 
 
 def test_labels_are_overlaid(client: Client, store: Store, jobs: Jobs, tmp_path: Path) -> None:

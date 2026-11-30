@@ -349,7 +349,8 @@ class Store:
                 raise InvalidInput('unknown track')
             take_id = new_id()
             project.take_dir(take_id).mkdir(parents=True)
-            project.write_take({'id': take_id, 'created': now(), **info})
+            # The first placement is kept so a split-up take can be restored to how it was recorded.
+            project.write_take({'id': take_id, 'created': now(), **info, 'placement': first_clip})
             track['takes'].append({'id': take_id, 'clips': [first_clip]})
             track['activeTakeId'] = take_id
             data['revision'] += 1

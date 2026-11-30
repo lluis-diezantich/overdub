@@ -317,3 +317,99 @@ test('a failed undo puts the step back', () => {
   assert.equal(history.canRedo, false)
   assert.equal(history.undo('b'), 'a')
 })
+
+import {
+  clipIndexAt,
+  clipWindow,
+  fadeLength,
+  joinNext,
+  nextInTake,
+  removeClip,
+  restoreWhole,
+  splitClip,
+} from './edits.js'
+import { dragLoop, firstSegment, hitLoop, makeLoop, nextSegment, positionAt } from './loop.js'
+
+const whole = [{ start: 2, offset: 1, length: null }]
+
+test('splitting a take makes two pieces that play the same as before', () => {
+  const pieces = splitClip(whole, 0, 5, 11)
+  assert.deepEqual(pieces, [
+    { start: 2, offset: 1, length: 3 },
+    { start: 5, offset: 4, length: null },
+  ])
+  assert.equal(splitClip(whole, 0, 2.01, 11), null)
+  assert.equal(clipIndexAt(pieces, 11, 6), 1)
+  assert.equal(clipIndexAt(pieces, 11, 1), -1)
+})
+
+test('pieces can be deleted and joined back, filling what was cut out', () => {
+  const pieces = splitClip(splitClip(whole, 0, 5, 11), 1, 8, 11)
+  assert.equal(pieces.length, 3)
+  const gap = removeClip(pieces, 1)
+  assert.deepEqual(gap, [
+    { start: 2, offset: 1, length: 3 },
+    { start: 8, offset: 7, length: null },
+  ])
+  assert.equal(nextInTake(gap, 1), -1)
+  assert.deepEqual(joinNext(gap, 0, 11), [{ start: 2, offset: 1, length: null }])
+})
+
+test('joining keeps the first piece where it was moved to', () => {
+  const moved = [
+    { start: 10, offset: 4, length: 2 },
+    { start: 0, offset: 1, length: 3 },
+  ]
+  assert.equal(nextInTake(moved, 1), 0)
+  assert.deepEqual(joinNext(moved, 1, 11), [{ start: 0, offset: 1, length: 5 }])
+})
+
+test('restoring uses the original placement, or keeps the first piece in place', () => {
+  const pieces = [
+    { start: 3, offset: 1.5, length: 1 },
+    { start: 6, offset: 4, length: 1 },
+  ]
+  assert.deepEqual(restoreWhole(pieces, { start: 2, offset: 1, length: null }), whole)
+  assert.deepEqual(restoreWhole(pieces, null), [{ start: 1.5, offset: 0, length: null }])
+  assert.deepEqual(restoreWhole([{ start: 0.5, offset: 2, length: 1 }], null), [
+    { start: 0, offset: 1.5, length: null },
+  ])
+})
+
+test('only the part of a clip inside a window is played', () => {
+  const clip = { start: 2, offset: 1, length: 4 }
+  assert.deepEqual(clipWindow(clip, 11, 3, 5), { delay: 0, offset: 2, length: 2 })
+  assert.deepEqual(clipWindow(clip, 11, 0, 3), { delay: 2, offset: 1, length: 1 })
+  assert.equal(clipWindow(clip, 11, 6, 9), null)
+  assert.deepEqual(clipWindow(clip, 11, 5, Infinity), { delay: 0, offset: 4, length: 1 })
+})
+
+test('fades are 5 ms, or half of a very short piece', () => {
+  assert.equal(fadeLength(2), 0.005)
+  assert.equal(fadeLength(0.004), 0.002)
+})
+
+test('loops are made by dragging either way and snap to beats', () => {
+  assert.deepEqual(makeLoop(3.1, 1.3, { snap: true, project: p100 }), { start: 1.2, end: 3 })
+  assert.deepEqual(makeLoop(1, 1.05, { snap: false, project: p100 }), { start: 1, end: 1.25 })
+  const loop = { start: 1.2, end: 3 }
+  assert.deepEqual(dragLoop(loop, 'move', 1.3, { snap: true, project: p100 }), { start: 2.4, end: 4.2 })
+  assert.deepEqual(dragLoop(loop, 'end', -5, { snap: false, project: p100 }), { start: 1.2, end: 1.45 })
+  const v = { left: 0, pxPerSec: 10 }
+  assert.equal(hitLoop(loop, 12, v), 'start')
+  assert.equal(hitLoop(loop, 20, v), 'move')
+  assert.equal(hitLoop(null, 20, v), null)
+})
+
+test('looped playback goes back to the loop start at its end', () => {
+  const loop = { start: 2, end: 4 }
+  const first = firstSegment(1, 10, loop)
+  assert.deepEqual(first, { at: 10, from: 1, to: 4 })
+  const second = nextSegment(first, loop)
+  assert.deepEqual(second, { at: 13, from: 2, to: 4 })
+  const segments = [first, second]
+  assert.equal(positionAt(segments, 9), 1)
+  assert.equal(positionAt(segments, 12.5), 3.5)
+  assert.equal(positionAt(segments, 13.5), 2.5)
+  assert.deepEqual(firstSegment(5, 10, loop).to, Infinity)
+})

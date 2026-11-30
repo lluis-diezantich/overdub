@@ -1,7 +1,11 @@
-import { activeTake, clipSchedule, isAudible } from './playback.js'
+import { activeTake, isAudible } from './playback.js'
+import { clipWindow, fadeLength } from './edits.js'
+import { firstSegment, nextSegment, positionAt } from './loop.js'
 
 const START_DELAY = 0.05
 const RAMP = 0.01
+// Loop repeats are scheduled this far ahead.
+const LOOP_AHEAD = 1
 
 // Plays the active takes of all tracks on the engine's AudioContext, so they start sample-accurately together.
 export class Player {
@@ -38,37 +42,78 @@ export class Player {
   }
 
   // Start playing from timeline position `from` at context time `at`; `exclude` is a track being recorded.
-  play(project, from, { at, exclude = null } = {}) {
+  // With a `loop`, playback goes back to its start each time it reaches its end.
+  play(project, from, { at, exclude = null, loop = null } = {}) {
     this.stop()
     const ctx = this.engine.ctx
     at ??= ctx.currentTime + START_DELAY
-    const sources = []
     const gains = new Map()
     for (const track of project.tracks) {
-      const take = activeTake(track)
-      const buffer = take && this.buffers.get(take.id)
-      if (!buffer || track.id === exclude) continue
+      if (track.id === exclude || !activeTake(track)) continue
       const gain = ctx.createGain()
       gain.gain.value = isAudible(track, project.tracks) ? track.volume : 0
       gain.connect(this.engine.master)
       gains.set(track.id, gain)
+    }
+    this.playing = { project, exclude, loop, gains, sources: new Set(), segments: [] }
+    this.addSegment(firstSegment(from, at, loop))
+    this.extend()
+  }
+
+  addSegment(segment) {
+    const { project, gains, sources } = this.playing
+    const ctx = this.engine.ctx
+    this.playing.segments.push(segment)
+    if (this.playing.segments.length > 8) this.playing.segments.shift()
+    for (const track of project.tracks) {
+      const take = activeTake(track)
+      const buffer = take && this.buffers.get(take.id)
+      const gain = gains.get(track.id)
+      if (!buffer || !gain) continue
       for (const clip of take.clips) {
-        const s = clipSchedule(clip, take.info.duration, from)
-        if (!s || s.offset >= buffer.duration) continue
+        const w = clipWindow(clip, take.info.duration, segment.from, segment.to)
+        if (!w || w.offset >= buffer.duration) continue
+        const t0 = segment.at + w.delay
+        const t1 = t0 + w.length
+        const fade = fadeLength(w.length)
+        // Every piece fades in and out over a few milliseconds so cuts and loop jumps don't click.
+        const envelope = ctx.createGain()
+        envelope.gain.setValueAtTime(0, t0)
+        envelope.gain.linearRampToValueAtTime(1, t0 + fade)
+        envelope.gain.setValueAtTime(1, t1 - fade)
+        envelope.gain.linearRampToValueAtTime(0, t1)
+        envelope.connect(gain)
         const src = ctx.createBufferSource()
         src.buffer = buffer
-        src.connect(gain)
-        src.start(at + s.delay, s.offset, s.length)
-        sources.push(src)
+        src.connect(envelope)
+        src.onended = () => {
+          sources.delete(src)
+          envelope.disconnect()
+        }
+        src.start(t0, w.offset, w.length)
+        sources.add(src)
       }
     }
-    this.playing = { from, at, sources, gains, exclude }
+  }
+
+  // Schedule the next loop repeats; call regularly while playing.
+  extend() {
+    const playing = this.playing
+    if (!playing?.loop) return
+    let last = playing.segments.at(-1)
+    while (last.to !== Infinity && last.at + (last.to - last.from) < this.engine.ctx.currentTime + LOOP_AHEAD) {
+      this.addSegment(nextSegment(last, playing.loop))
+      last = playing.segments.at(-1)
+    }
   }
 
   stop() {
     if (!this.playing) return
     this.position = this.currentPosition()
-    for (const src of this.playing.sources) src.stop()
+    for (const src of this.playing.sources) {
+      src.onended = null
+      src.stop()
+    }
     for (const gain of this.playing.gains.values()) gain.disconnect()
     this.playing = null
   }
@@ -92,13 +137,12 @@ export class Player {
   // Position of what is being scheduled now.
   currentPosition() {
     if (!this.playing) return this.position
-    return this.playing.from + Math.max(0, this.engine.ctx.currentTime - this.playing.at)
+    return positionAt(this.playing.segments, this.engine.ctx.currentTime)
   }
 
   // Position of what is being heard now, which is what the video should show.
   heardPosition() {
     if (!this.playing) return this.position
-    const elapsed = this.engine.ctx.currentTime - this.engine.outputDelay - this.playing.at
-    return this.playing.from + Math.max(0, elapsed)
+    return positionAt(this.playing.segments, this.engine.ctx.currentTime - this.engine.outputDelay)
   }
 }

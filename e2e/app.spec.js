@@ -160,3 +160,43 @@ test('import an audio file as a new track, and undo it', async ({ page }) => {
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect(page.locator('.track')).toHaveCount(0)
 })
+
+test('split a take, delete and join pieces, and loop playback', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 1)
+  const clips = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks[0].takes[0].clips
+  await page.goto(`/#/project/${projectId}`)
+  await expect(page.locator('.track .take-status')).toHaveText(/^0:06/)
+  const canvas = page.locator('.lanes canvas')
+  await canvas.scrollIntoViewIfNeeded()
+  const box = await canvas.boundingBox()
+  const lane = box.y + 28 + 38
+  const menu = async (x, item) => {
+    await page.mouse.click(box.x + x, lane, { button: 'right' })
+    await page.getByRole('menuitem', { name: item }).click()
+  }
+
+  // 40 px per second: right-clicking at 2.5 s splits on the beat at 2.4 s.
+  await menu(100, 'Split here')
+  await expect.poll(clips).toEqual([
+    { start: 0, offset: 0, length: 2.4 },
+    { start: 2.4, offset: 2.4, length: null },
+  ])
+  await menu(200, 'Delete this piece')
+  await expect.poll(clips).toEqual([{ start: 0, offset: 0, length: 2.4 }])
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(clips).toHaveLength(2)
+  await menu(40, 'Join with next piece')
+  await expect.poll(clips).toEqual([{ start: 0, offset: 0, length: null }])
+
+  // Dragging on the ruler from 1 s to 3 s makes a loop from 1.2 s to 3 s; playback stays inside it.
+  await page.mouse.move(box.x + 40, box.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 120, box.y + 10, { steps: 5 })
+  await page.mouse.up()
+  await expect(page.getByRole('button', { name: 'Loop' })).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press(' ')
+  await page.waitForTimeout(3500)
+  const seconds = await page.locator('.clock').textContent()
+  expect(['0:01', '0:02', '0:03']).toContain(seconds)
+  await page.keyboard.press(' ')
+})

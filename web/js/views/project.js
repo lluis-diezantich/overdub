@@ -8,6 +8,9 @@ import { Player } from '../player.js'
 import { VideoGrid } from '../video-grid.js'
 import { TimelineView } from '../timeline-view.js'
 import { ExportPanel } from '../export-panel.js'
+import { showMenu } from '../menu.js'
+import { clipIndexAt, joinNext, nextInTake, removeClip, restoreWhole, sortClips, splitClip } from '../edits.js'
+import { snapToBeat } from '../music.js'
 import { browserFamily, ONLY_IN_CHROME, RECORDING_BROWSER } from '../calibration.js'
 import { newTrack, ProjectState } from '../project-state.js'
 import { TakeRecorder } from '../recorder.js'
@@ -30,6 +33,7 @@ export async function projectView(root, projectId) {
   const player = new Player(engine, (takeId) => api.takeUrl(projectId, takeId, 'audio'))
   const grid = new VideoGrid((takeId) => api.takeUrl(projectId, takeId, 'video'))
   const volumeOverrides = {}
+  let loop = null
 
   const preview = h('video.preview', { muted: true, autoplay: true, playsInline: true })
   const meter = h('div.meter-fill')
@@ -55,6 +59,16 @@ export async function projectView(root, projectId) {
     },
     'Export…',
   )
+  const loopButton = h(
+    'button',
+    {
+      onclick: () => toggleLoop(),
+      disabled: true,
+      'aria-pressed': 'false',
+      title: 'Drag on the ruler to make a loop (L)',
+    },
+    'Loop',
+  )
   const undoButton = h('button', { onclick: () => step('undo'), title: 'Undo (⌘Z)' }, 'Undo')
   const redoButton = h('button', { onclick: () => step('redo'), title: 'Redo (⇧⌘Z)' }, 'Redo')
   const timeline = new TimelineView({
@@ -62,6 +76,9 @@ export async function projectView(root, projectId) {
     position: () => player.heardPosition(),
     recording: () => recording && { trackId: recording.trackId, from: recording.from },
     selected: () => selectedTrack,
+    loop: () => loop,
+    onLoop: (next) => setLoop({ ...next, active: true }),
+    onMenu: (target) => openMenu(target),
     peaksUrl: (takeId) => api.takeUrl(projectId, takeId, 'peaks'),
     onSeek: (t) => seek(t),
     onSelect: (trackId) => {
@@ -69,7 +86,7 @@ export async function projectView(root, projectId) {
       renderTracks()
     },
     onClip: (trackId, takeId, index, clip) =>
-      edit((d) => (d.tracks.find((t) => t.id === trackId).takes.find((k) => k.id === takeId).clips[index] = clip)),
+      editClips(trackId, takeId, (clips) => clips.map((c, i) => (i === index ? clip : c))),
   })
   const settingsEl = h('div.settings')
   let blocked = false
@@ -186,8 +203,9 @@ export async function projectView(root, projectId) {
       grid.pause()
     } else {
       await engine.ensure()
-      if (player.position >= projectLength(state.data)) player.seek(0)
-      player.play(state.data, player.position)
+      if (loop?.active && (player.position < loop.start || player.position >= loop.end)) player.seek(loop.start)
+      else if (player.position >= projectLength(state.data)) player.seek(0)
+      player.play(state.data, player.position, playOptions())
     }
     playButton.textContent = player.isPlaying ? 'Pause' : 'Play'
   }
@@ -197,7 +215,7 @@ export async function projectView(root, projectId) {
     const wasPlaying = player.isPlaying
     player.stop()
     player.seek(t)
-    if (wasPlaying) player.play(state.data, t)
+    if (wasPlaying) player.play(state.data, t, playOptions())
   }
 
   async function step(direction) {
@@ -208,6 +226,66 @@ export async function projectView(root, projectId) {
     } catch (e) {
       toast(e.message, 'error')
     }
+  }
+
+  function editClips(trackId, takeId, change) {
+    return edit((d) => {
+      const take = d.tracks.find((t) => t.id === trackId).takes.find((k) => k.id === takeId)
+      take.clips = sortClips(change(take.clips))
+    })
+  }
+
+  function openMenu(target) {
+    if (recording) return
+    if (target.kind === 'ruler') {
+      return showMenu(target.event, [
+        { label: loop?.active ? 'Turn loop off' : 'Turn loop on', disabled: !loop, action: () => toggleLoop() },
+        { label: 'Remove loop', disabled: !loop, action: () => setLoop(null) },
+      ])
+    }
+    const { trackId, take, index, time, event } = target
+    const track = state.data.tracks.find((t) => t.id === trackId)
+    const duration = take.info?.duration ?? null
+    const at = event.altKey ? time : snapToBeat(time, state.data)
+    const splitAt = clipIndexAt(take.clips, duration, at) === index ? at : time
+    const split = duration != null ? splitClip(take.clips, index, splitAt, duration) : null
+    const single = take.clips.length === 1
+    const whole = restoreWhole(take.clips, take.info?.placement)
+    showMenu(event, [
+      { label: 'Split here', disabled: !split, action: () => editClips(trackId, take.id, () => split) },
+      single
+        ? { label: 'Delete take', action: () => deleteTake(track) }
+        : { label: 'Delete this piece', action: () => editClips(trackId, take.id, (c) => removeClip(c, index)) },
+      {
+        label: 'Join with next piece',
+        disabled: nextInTake(take.clips, index) < 0,
+        action: () => editClips(trackId, take.id, (c) => joinNext(c, index, duration)),
+      },
+      {
+        label: 'Restore whole take',
+        disabled: JSON.stringify(whole) === JSON.stringify(take.clips),
+        action: () => editClips(trackId, take.id, () => whole),
+      },
+    ])
+  }
+
+  function setLoop(next) {
+    loop = next
+    loopButton.disabled = !loop
+    loopButton.classList.toggle('on', Boolean(loop?.active))
+    loopButton.setAttribute('aria-pressed', String(Boolean(loop?.active)))
+    if (player.isPlaying && !recording) {
+      const pos = player.currentPosition()
+      player.play(state.data, loop?.active && (pos < loop.start || pos >= loop.end) ? loop.start : pos, playOptions())
+    }
+  }
+
+  function toggleLoop() {
+    if (loop) setLoop({ ...loop, active: !loop.active })
+  }
+
+  function playOptions() {
+    return { loop: loop?.active ? loop : null }
   }
 
   function deleteTake(track) {
@@ -227,8 +305,9 @@ export async function projectView(root, projectId) {
     if (recording) return
     const wasPlaying = player.isPlaying
     player.stop()
-    player.seek(0)
-    if (wasPlaying) player.play(state.data, 0)
+    const start = loop?.active ? loop.start : 0
+    player.seek(start)
+    if (wasPlaying) player.play(state.data, start, playOptions())
   }
 
   function tick() {
@@ -237,11 +316,14 @@ export async function projectView(root, projectId) {
     clock.textContent = formatTime(pos)
     const { bar, beat } = barBeat(pos, state.data)
     where.textContent = `Bar ${bar}, beat ${beat}`
-    if (player.isPlaying) timeline.follow(pos)
+    if (player.isPlaying) {
+      player.extend()
+      timeline.follow(pos)
+    }
     timeline.draw()
     undoButton.disabled = !state.history.canUndo || Boolean(recording)
     redoButton.disabled = !state.history.canRedo || Boolean(recording)
-    if (player.isPlaying && !recording && pos > projectLength(state.data) + 0.3) {
+    if (player.isPlaying && !recording && !loop?.active && pos > projectLength(state.data) + 0.3) {
       player.stop()
       player.seek(projectLength(state.data))
       playButton.textContent = 'Play'
@@ -470,6 +552,9 @@ export async function projectView(root, projectId) {
       e.preventDefault()
       if (recording) stopRecording()
       else togglePlay()
+    } else if (e.key === 'l' && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault()
+      toggleLoop()
     } else if (e.key === 'Enter') {
       e.preventDefault()
       toStart()
@@ -512,9 +597,13 @@ export async function projectView(root, projectId) {
         ),
         undoButton,
         redoButton,
+        loopButton,
         h('button', { onclick: () => timeline.zoom(1 / 1.5), title: 'Zoom out' }, '−'),
         h('button', { onclick: () => timeline.zoom(1.5), title: 'Zoom in' }, '+'),
-        h('span.hint', 'Drag a take to move it, its edges to trim. Snaps to beats; hold Alt for free positioning.'),
+        h(
+          'span.hint',
+          'Drag a take to move it, its edges to trim; right-click to split. Drag on the ruler to loop. Snaps to beats; hold Alt for free positioning.',
+        ),
       ),
       h(
         'div.timeline',
