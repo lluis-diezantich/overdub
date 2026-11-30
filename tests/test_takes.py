@@ -329,3 +329,26 @@ def test_first_recording_on_a_track_becomes_its_take(client: Client, project: di
     track = out['project']['tracks'][0]
     assert track['activeTakeId'] == out['takeId']
     assert track['takes'][0]['clips'] == [{'start': 0.0, 'offset': 0.0, 'length': None}]
+
+
+def test_a_busy_track_can_hold_hundreds_of_recordings(
+    client: Client, project: dict[str, Any], store: Store
+) -> None:
+    project, first = new_take(client, project)
+    pid = project['id']
+    store.update_take(pid, first, status='ready', duration=600.0)
+    data = store.project(pid).read()
+    track = data['tracks'][0]
+    # 300 recordings, each added to the track's take as a 1 s piece.
+    for i in range(300):
+        tid = store.add_take(
+            pid, track['id'], {'status': 'ready', 'duration': 1.0}, {'start': 0, 'offset': 0, 'length': None}
+        )
+        track['takes'].append({'id': tid, 'clips': [{'start': 0.0, 'offset': 0.0, 'length': None}]})
+        track['takes'][0]['clips'].append({'start': 10.0 + i, 'offset': 0.0, 'length': 1.0, 'take': tid})
+    track['activeTakeId'] = first
+    body = editable(store.project(pid).payload()) | {'tracks': [track]}
+    code, saved = client.json('PUT', f'/api/projects/{pid}', body)
+    assert code == 200, saved
+    assert len(saved['tracks'][0]['takes']) == 301
+    assert len(saved['tracks'][0]['takes'][0]['clips']) == 301

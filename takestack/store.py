@@ -14,7 +14,9 @@ from typing import Any
 
 FORMAT = 1
 MAX_TRACKS = 8
-MAX_CLIPS = 64
+MAX_CLIPS = 1000
+# Every recording on a track is kept as a take of its own (D27), so a busy track has many.
+MAX_TAKES = 1000
 MAX_SECONDS = 6 * 3600
 ID_RE = re.compile(r'[0-9a-f]{12}')
 # Takes still uploading or converting are only cleaned up once this old (e.g. abandoned uploads).
@@ -333,6 +335,8 @@ class Store:
         seen_tracks: set[str] = set()
         seen_takes: set[str] = set()
         slots: set[int] = set()
+        # Each take's length, read once per save rather than once per piece.
+        durations: dict[str, float | None] = {}
         for t in lst(value, 'tracks', MAX_TRACKS):
             t = obj(t, 'track')
             track_id = check_id(t.get('id'), 'track id')
@@ -344,13 +348,15 @@ class Store:
             seen_tracks.add(track_id)
             slots.add(slot)
             takes = []
-            for k in lst(t.get('takes', []), 'takes', 100):
+            for k in lst(t.get('takes', []), 'takes', MAX_TAKES):
                 k = obj(k, 'take')
                 take_id = check_id(k.get('id'), 'take id')
                 if take_id in seen_takes:
                     raise InvalidInput('a take is used twice')
-                if not project.has_take(take_id):
-                    raise InvalidInput('unknown take')
+                try:
+                    durations[take_id] = project.take(take_id).get('duration')
+                except NotFound:
+                    raise InvalidInput('unknown take') from None
                 seen_takes.add(take_id)
                 clips = [clip(c) for c in lst(k.get('clips'), 'clips', MAX_CLIPS)]
                 if not clips:
@@ -365,7 +371,7 @@ class Store:
                     source = clip_source(c, k['id'])
                     if source not in own:
                         raise InvalidInput('a piece comes from a take that is not in the track')
-                    duration = project.take(source).get('duration')
+                    duration = durations[source]
                     if duration is not None and c['offset'] >= duration:
                         raise InvalidInput('clip starts after the end of the take')
             active = t.get('activeTakeId')
