@@ -1,5 +1,6 @@
 import { api } from './api.js'
 import { History } from './history.js'
+import { newId } from './ids.js'
 
 const EDITABLE = ['revision', 'name', 'tempo', 'timeSignature', 'latencyAdjustMs', 'click', 'tracks']
 
@@ -9,9 +10,7 @@ export function editable(project) {
   return out
 }
 
-export function newId() {
-  return [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
+export { newId }
 
 export function freeGridSlot(tracks) {
   const used = new Set(tracks.map((t) => t.gridSlot))

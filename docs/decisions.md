@@ -133,3 +133,7 @@ A recording is registered when it starts (`POST /takes`, status "recording", not
 ## D33 — One calibration, no take versions menu (2026-11-30, accepted, replaces the per-browser calibration of D15)
 
 With recording only in Chrome (D22), the calibration is a single saved value again (`PUT /api/calibration`); a Chrome calibration saved per browser is carried over when settings are read. The Firefox diagnostics (microphone open time, reported output delay) are gone from the calibration screen and the saved data. The Take menu for old projects with several separate takes is gone too: the active take plays and the others stay in the project file.
+
+## D34 — Pieces have ids (2026-11-30, accepted)
+
+Every piece (clip) now has a 12-character `id` that it keeps when it's moved or trimmed. Splitting gives the right half a new id, joining keeps the first piece's, and restoring a take makes a new one. The page finds pieces by id when selecting, dragging and deleting, instead of by comparing their positions, which broke whenever another edit or a save changed a piece in between. The server gives a new id to a piece sent without one or with a repeated one. Pieces saved before ids existed get one worked out from where they are, so it's the same on every read until the next save stores it.

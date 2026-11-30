@@ -6,7 +6,6 @@ Suggested order: grid order, pre-roll and a recording indicator.
 
 ## Code
 
-- **Pieces are identified by their exact numbers** (start, offset, length). This is fragile and caused several of the races found in testing. Give each piece an id.
 - **`web/js/views/project.js` is about 800 lines.** Split into transport, track list, editing actions, recording and the settings bar.
 
 ## Behaviour
@@ -51,3 +50,4 @@ Suggested order: grid order, pre-roll and a recording indicator.
 - **Browser tests share their helpers** (`e2e/helpers.mjs`: open the timeline, wait for a save, Shift+click, drag) and check the server right after each save instead of polling. The remaining fixed waits are for recording or playing for a set time.
 - **Export speed checked, nothing to change:** on an M4, re-encoding 30 s of 1080p took 4.5 s with the software encoder (libx264, medium, 31 MB) and 4.9 s with the hardware one (h264_videotoolbox, 42 MB). The software encoder already runs at 6–7× real time; its "veryfast" setting would halve that at slightly lower quality per megabyte.
 - **Video grid memory:** a tile now only keeps loaded the recording it shows and the next one due within 3 s; the others are unloaded until needed.
+- **Pieces have ids** (D34) instead of being recognised by their start, offset and length.

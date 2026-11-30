@@ -1,5 +1,6 @@
 import { clipEnd, clipLength } from './playback.js'
 import { MIN_CLIP } from './timeline.js'
+import { newId } from './ids.js'
 
 const EPS = 1e-6
 const round = (t) => Math.round(t * 1e6) / 1e6
@@ -8,7 +9,12 @@ const round = (t) => Math.round(t * 1e6) / 1e6
 // pieces come from different recordings (a recording added later on the track).
 const lengthOf = (duration, clip) => (typeof duration === 'function' ? duration(clip) : duration)
 const sameSource = (a, b) => (a.take ?? null) === (b.take ?? null)
-const withSource = (clip, fields) => (clip.take ? { ...fields, take: clip.take } : fields)
+// A piece made from `clip`: the same recording, and the same id unless it's a new piece.
+function piece(clip, fields, id = clip.id) {
+  const out = clip.take ? { ...fields, take: clip.take } : { ...fields }
+  if (id) out.id = id
+  return out
+}
 
 export function sortClips(clips) {
   return [...clips].sort((a, b) => a.start - b.start)
@@ -24,12 +30,16 @@ export function splitClip(clips, index, t, duration) {
   const clip = clips[index]
   const end = clipEnd(clip, lengthOf(duration, clip))
   if (t <= clip.start + MIN_CLIP || t >= end - MIN_CLIP) return null
-  const left = withSource(clip, { start: clip.start, offset: clip.offset, length: round(t - clip.start) })
-  const right = withSource(clip, {
-    start: round(t),
-    offset: round(clip.offset + (t - clip.start)),
-    length: clip.length == null ? null : round(end - t),
-  })
+  const left = piece(clip, { start: clip.start, offset: clip.offset, length: round(t - clip.start) })
+  const right = piece(
+    clip,
+    {
+      start: round(t),
+      offset: round(clip.offset + (t - clip.start)),
+      length: clip.length == null ? null : round(end - t),
+    },
+    newId(),
+  )
   return sortClips([...clips.slice(0, index), left, right, ...clips.slice(index + 1)])
 }
 
@@ -56,7 +66,7 @@ export function joinNext(clips, index, duration) {
   const a = clips[index]
   const b = clips[next]
   const end = b.offset + clipLength(b, lengthOf(duration, b))
-  const joined = withSource(a, {
+  const joined = piece(a, {
     start: a.start,
     offset: a.offset,
     length: b.length == null ? null : round(end - a.offset),
@@ -65,14 +75,14 @@ export function joinNext(clips, index, duration) {
 }
 
 // Back to the take as it was recorded or imported.
-export function restoreWhole(clips, placement) {
-  if (placement) return [{ ...placement }]
+export function restoreWhole(clips, placement, id = newId()) {
+  if (placement) return [{ ...placement, id }]
   const own = sortClips(clips.filter((c) => !c.take))
   const first = own[0] ?? sortClips(clips)[0]
   const zero = first.start - first.offset
-  return [
-    zero >= 0 ? { start: round(zero), offset: 0, length: null } : { start: 0, offset: round(-zero), length: null },
-  ]
+  const whole =
+    zero >= 0 ? { start: round(zero), offset: 0, length: null } : { start: 0, offset: round(-zero), length: null }
+  return [{ ...whole, id }]
 }
 
 // The part of a clip that falls between timeline times `from` and `to`, to play `delay` seconds after

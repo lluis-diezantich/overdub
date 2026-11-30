@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -146,9 +147,23 @@ def clip(value: object) -> dict[str, Any]:
         # None means "until the end of the take", so a clip can be made before the take's length is known.
         'length': None if length is None else number(length, 'clip length', 0.001, MAX_SECONDS),
     }
-    # A piece can come from another take of the same track (a punch-in keeps the old take around it).
+    # A piece can come from another take of the same track (a recording added to it later).
     if c.get('take') is not None:
         out['take'] = check_id(c['take'], 'take id')
+    # Each piece has an id it keeps when moved or trimmed; one without gets a new one.
+    out['id'] = c['id'] if isinstance(c.get('id'), str) and ID_RE.fullmatch(c['id']) else new_id()
+    return out
+
+
+def with_ids(take_id: str, clips: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Pieces saved before pieces had ids get one made from where they are, so it's the same each time
+    the project is read, until the next save stores it."""
+    out = []
+    for i, c in enumerate(clips):
+        if 'id' not in c:
+            key = f'{take_id}:{i}:{c["start"]}:{c["offset"]}:{c.get("take")}'
+            c = {**c, 'id': hashlib.sha1(key.encode()).hexdigest()[:12]}
+        out.append(c)
     return out
 
 
@@ -178,6 +193,8 @@ def cut_out(
                 out.append(
                     {
                         **c,
+                        # The left part keeps the piece's id; this part is a new piece.
+                        'id': new_id(),
                         'start': round(s, 6),
                         'offset': round(c['offset'] + s - c['start'], 6),
                         'length': length,
@@ -237,6 +254,7 @@ class Project:
                 except NotFound:
                     info = {'status': 'error', 'error': 'take files are missing'}
                 take['info'] = {k: v for k, v in info.items() if k != 'id'}
+                take['clips'] = with_ids(take['id'], take['clips'])
         return data
 
     def summary(self) -> dict[str, Any]:
@@ -361,9 +379,13 @@ class Store:
                 clips = [clip(c) for c in lst(k.get('clips'), 'clips', MAX_CLIPS)]
                 if not clips:
                     raise InvalidInput('a take needs at least one clip')
+                ids: set[str] = set()
                 for c in clips:
                     if c.get('take') == take_id:
                         del c['take']
+                    if c['id'] in ids:
+                        c['id'] = new_id()
+                    ids.add(c['id'])
                 takes.append({'id': take_id, 'clips': clips})
             own = {k['id'] for k in takes}
             for k in takes:
@@ -437,7 +459,7 @@ class Store:
             track = next((t for t in data['tracks'] if t['id'] == track_id), None)
             if track is None:
                 raise InvalidInput('unknown track')
-            track['takes'].append({'id': take_id, 'clips': [first_clip]})
+            track['takes'].append({'id': take_id, 'clips': [{**first_clip, 'id': new_id()}]})
             base = next((k for k in track['takes'] if k['id'] == track['activeTakeId']), None)
             if base is not None and until is not None and until > first_clip['start']:
 
@@ -446,8 +468,9 @@ class Store:
                     end = clip_end(c, duration)
                     return math.inf if end is None else end
 
-                piece = {**first_clip, 'length': round(until - first_clip['start'], 6), 'take': take_id}
-                kept = cut_out(base['clips'], end_of, first_clip['start'], until)
+                length = round(until - first_clip['start'], 6)
+                piece = {**first_clip, 'length': length, 'take': take_id, 'id': new_id()}
+                kept = cut_out(with_ids(base['id'], base['clips']), end_of, first_clip['start'], until)
                 base['clips'] = sorted([*kept, piece], key=lambda c: c['start'])
             else:
                 track['activeTakeId'] = take_id

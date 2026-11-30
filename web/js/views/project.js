@@ -346,9 +346,8 @@ export async function projectView(root, projectId) {
         const track = d.tracks.find((t) => t.id === trackId)
         const take = track?.takes.find((k) => k.id === takeId)
         if (!take) continue
-        const key = JSON.stringify(clip)
         const before = new Set(take.clips.map((c) => c.take).filter(Boolean))
-        take.clips = take.clips.filter((c) => JSON.stringify(c) !== key)
+        take.clips = take.clips.filter((c) => c.id !== clip.id)
         // The last piece goes: the take goes with it.
         if (!take.clips.length) {
           take.clips = [clip]
@@ -358,13 +357,12 @@ export async function projectView(root, projectId) {
     })
   }
 
-  // Pieces dragged on the timeline, found again by what they were when the edit runs.
+  // Pieces dragged on the timeline, found again by their ids when the edit runs.
   function moveClips(changes) {
     edit((d) => {
       for (const { trackId, takeId, clip, to } of changes) {
         const take = d.tracks.find((t) => t.id === trackId)?.takes.find((k) => k.id === takeId)
-        const key = JSON.stringify(clip)
-        const i = take ? take.clips.findIndex((c) => JSON.stringify(c) === key) : -1
+        const i = take ? take.clips.findIndex((c) => c.id === clip.id) : -1
         if (i >= 0) take.clips[i] = to
       }
       for (const { trackId, takeId } of changes) {
@@ -373,6 +371,8 @@ export async function projectView(root, projectId) {
       }
     })
   }
+
+  const samePlace = (a, b) => a.start === b.start && a.offset === b.offset && a.length === b.length
 
   function openMenu(target) {
     if (recording) return
@@ -402,7 +402,7 @@ export async function projectView(root, projectId) {
       },
       {
         label: 'Restore whole take',
-        disabled: JSON.stringify(whole) === JSON.stringify(take.clips),
+        disabled: take.clips.length === 1 && samePlace(take.clips[0], whole[0]),
         action: () => editClips(trackId, take.id, () => whole),
       },
     ])

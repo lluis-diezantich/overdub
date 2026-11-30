@@ -12,7 +12,7 @@ from takestack import recording
 from takestack.jobs import Job, Jobs
 from takestack.store import Store
 
-from .conftest import Client, editable, with_track
+from .conftest import Client, editable, plain, with_track
 
 
 @pytest.fixture
@@ -369,7 +369,7 @@ def test_recording_again_adds_to_the_tracks_take(
     later, track = again(8.0, 2.0)
     assert track['activeTakeId'] == first
     [take] = [k for k in track['takes'] if k['id'] == first]
-    assert take['clips'] == [
+    assert plain(take['clips']) == [
         {'start': 0.0, 'offset': 0.0, 'length': None},
         {'start': 8.0, 'offset': 0.0, 'length': 2.0, 'take': later},
     ]
@@ -378,7 +378,7 @@ def test_recording_again_adds_to_the_tracks_take(
     store.update_take(pid, later, status='ready', duration=2.0)
     middle, track = again(2.0, 1.5)
     [take] = [k for k in track['takes'] if k['id'] == first]
-    assert take['clips'] == [
+    assert plain(take['clips']) == [
         {'start': 0.0, 'offset': 0.0, 'length': 2.0},
         {'start': 2.0, 'offset': 0.0, 'length': 1.5, 'take': middle},
         {'start': 3.5, 'offset': 3.5, 'length': None},
@@ -391,7 +391,7 @@ def test_first_recording_on_a_track_becomes_its_take(client: Client, project: di
     tid, out = record(client, project['id'], track_id, 3.0)
     track = out['project']['tracks'][0]
     assert track['activeTakeId'] == tid
-    assert track['takes'][0]['clips'] == [{'start': 0.0, 'offset': 0.0, 'length': None}]
+    assert plain(track['takes'][0]['clips']) == [{'start': 0.0, 'offset': 0.0, 'length': None}]
 
 
 def test_a_busy_track_can_hold_hundreds_of_recordings(
@@ -415,3 +415,26 @@ def test_a_busy_track_can_hold_hundreds_of_recordings(
     assert code == 200, saved
     assert len(saved['tracks'][0]['takes']) == 301
     assert len(saved['tracks'][0]['takes'][0]['clips']) == 301
+
+
+def test_pieces_have_ids_that_they_keep(client: Client, project: dict[str, Any], store: Store) -> None:
+    project, _ = new_take(client, project)
+    pid = project['id']
+    [piece] = project['tracks'][0]['takes'][0]['clips']
+    assert len(piece['id']) == 12
+    # Moving keeps the id; a piece without one gets one; a repeated one is replaced.
+    body = editable(project)
+    moved = {**piece, 'start': 1.0}
+    body['tracks'][0]['takes'][0]['clips'] = [moved, {'start': 3.0, 'offset': 2.0, 'length': 1.0}, moved]
+    _, saved = client.json('PUT', f'/api/projects/{pid}', body)
+    ids = [c['id'] for c in saved['tracks'][0]['takes'][0]['clips']]
+    assert ids[0] == piece['id']
+    assert len(set(ids)) == 3
+
+    # Pieces saved before ids existed get the same made-up id every time the project is read.
+    data = store.project(pid).read()
+    for c in data['tracks'][0]['takes'][0]['clips']:
+        del c['id']
+    store.project(pid).write(data)
+    first = [c['id'] for c in store.project(pid).payload()['tracks'][0]['takes'][0]['clips']]
+    assert first == [c['id'] for c in store.project(pid).payload()['tracks'][0]['takes'][0]['clips']]

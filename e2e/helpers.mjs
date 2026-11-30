@@ -5,14 +5,16 @@ export const RULER = 28
 export const ROW = 76
 export const PX_PER_SECOND = 40
 
+export const plain = (clips) => clips?.map(({ id: _, ...c }) => c)
+
 // The project as the server has it now.
 export function server(request, projectId) {
   const project = async () => (await request.get(`/api/projects/${projectId}`)).json()
   const tracks = async () => (await project()).tracks
-  // The pieces of a track's active take.
+  // The pieces of a track's active take, without their ids, to compare positions.
   const clips = async (i = 0) => {
     const track = (await tracks())[i]
-    return track.takes.find((k) => k.id === track.activeTakeId)?.clips
+    return plain(track.takes.find((k) => k.id === track.activeTakeId)?.clips)
   }
   return { project, tracks, clips }
 }

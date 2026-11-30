@@ -10,7 +10,7 @@ export const COLORS = ['#6cc3a8', '#e3b04b', '#8fa8e8', '#e88aa8', '#b3d36b', '#
 // Takes still converting have no length yet; show them this long.
 const PENDING_LENGTH = 2
 
-const pickKey = (p) => `${p.trackId}|${p.takeId}|${JSON.stringify(p.clip)}`
+const pickKey = (p) => `${p.trackId}|${p.takeId}|${p.clip.id}`
 
 // Ruler, waveforms, playhead and clip dragging, drawn on one canvas that covers only the visible part.
 export class TimelineView {
@@ -178,9 +178,10 @@ export class TimelineView {
     for (const p of this.picks) {
       const track = this.project().tracks.find((t) => t.id === p.trackId)
       if (!track || track.activeTakeId !== p.takeId) continue
-      const key = JSON.stringify(p.clip)
-      const index = track.takes.find((k) => k.id === p.takeId).clips.findIndex((c) => JSON.stringify(c) === key)
-      if (index >= 0) out.push({ ...p, index })
+      const clips = track.takes.find((k) => k.id === p.takeId).clips
+      const index = clips.findIndex((c) => c.id === p.clip.id)
+      // The piece as it is now (it may have been moved or trimmed since it was picked).
+      if (index >= 0) out.push({ ...p, clip: clips[index], index })
     }
     return out
   }

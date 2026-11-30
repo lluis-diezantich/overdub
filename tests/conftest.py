@@ -95,3 +95,8 @@ def with_track(client: Client, project: dict[str, Any], **fields: Any) -> tuple[
     code, project = client.json('PUT', f'/api/projects/{project["id"]}', body)
     assert code == 200, project
     return project, t['id']
+
+
+def plain(clips: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Pieces without their ids, to compare positions."""
+    return [{k: v for k, v in c.items() if k != 'id'} for c in clips]

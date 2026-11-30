@@ -328,16 +328,23 @@ import {
   restoreWhole,
   splitClip,
 } from './edits.js'
+
+// Pieces without their ids, to compare positions.
+const plain = (clips) => clips.map(({ id: _, ...c }) => c)
 import { dragLoop, firstSegment, hitLoop, makeLoop, nextSegment, positionAt } from './loop.js'
 
 const whole = [{ start: 2, offset: 1, length: null }]
 
 test('splitting a take makes two pieces that play the same as before', () => {
-  const pieces = splitClip(whole, 0, 5, 11)
-  assert.deepEqual(pieces, [
+  const pieces = splitClip([{ ...whole[0], id: 'aaaaaaaaaaaa' }], 0, 5, 11)
+  assert.deepEqual(plain(pieces), [
     { start: 2, offset: 1, length: 3 },
     { start: 5, offset: 4, length: null },
   ])
+  // The left part stays the same piece; the right part is a new one.
+  assert.equal(pieces[0].id, 'aaaaaaaaaaaa')
+  assert.match(pieces[1].id, /^[0-9a-f]{12}$/)
+  assert.notEqual(pieces[1].id, pieces[0].id)
   assert.equal(splitClip(whole, 0, 2.01, 11), null)
   assert.equal(clipIndexAt(pieces, 11, 6), 1)
   assert.equal(clipIndexAt(pieces, 11, 1), -1)
@@ -347,12 +354,13 @@ test('pieces can be deleted and joined back, filling what was cut out', () => {
   const pieces = splitClip(splitClip(whole, 0, 5, 11), 1, 8, 11)
   assert.equal(pieces.length, 3)
   const gap = removeClip(pieces, 1)
-  assert.deepEqual(gap, [
+  assert.deepEqual(plain(gap), [
     { start: 2, offset: 1, length: 3 },
     { start: 8, offset: 7, length: null },
   ])
   assert.equal(nextInTake(gap, 1), -1)
-  assert.deepEqual(joinNext(gap, 0, 11), [{ start: 2, offset: 1, length: null }])
+  assert.deepEqual(plain(joinNext(gap, 0, 11)), [{ start: 2, offset: 1, length: null }])
+  assert.equal(joinNext(gap, 0, 11)[0].id, gap[0].id)
 })
 
 test('joining keeps the first piece where it was moved to', () => {
@@ -369,9 +377,10 @@ test('restoring uses the original placement, or keeps the first piece in place',
     { start: 3, offset: 1.5, length: 1 },
     { start: 6, offset: 4, length: 1 },
   ]
-  assert.deepEqual(restoreWhole(pieces, { start: 2, offset: 1, length: null }), whole)
-  assert.deepEqual(restoreWhole(pieces, null), [{ start: 1.5, offset: 0, length: null }])
-  assert.deepEqual(restoreWhole([{ start: 0.5, offset: 2, length: 1 }], null), [
+  assert.deepEqual(plain(restoreWhole(pieces, { start: 2, offset: 1, length: null })), whole)
+  assert.match(restoreWhole(pieces, null)[0].id, /^[0-9a-f]{12}$/)
+  assert.deepEqual(plain(restoreWhole(pieces, null)), [{ start: 1.5, offset: 0, length: null }])
+  assert.deepEqual(plain(restoreWhole([{ start: 0.5, offset: 2, length: 1 }], null)), [
     { start: 0, offset: 1.5, length: null },
   ])
 })
@@ -425,14 +434,14 @@ test('splitting and joining keep a borrowed piece pointing at its take', () => {
     { start: 6, offset: 6, length: null, take: 'a' },
   ]
   const split = splitClip(clips, 2, 7, duration)
-  assert.deepEqual(split.slice(2), [
+  assert.deepEqual(plain(split.slice(2)), [
     { start: 6, offset: 6, length: 1, take: 'a' },
     { start: 7, offset: 7, length: null, take: 'a' },
   ])
   // Only pieces of the same recording join: the first piece joins the last, not the one in between.
   assert.equal(nextInTake(clips, 0), 2)
   assert.equal(nextInTake(clips, 1), -1)
-  assert.deepEqual(joinNext(clips, 0, duration), [
+  assert.deepEqual(plain(joinNext(clips, 0, duration)), [
     { start: 0, offset: 0, length: null, take: 'a' },
     { start: 2, offset: 0, length: null },
   ])

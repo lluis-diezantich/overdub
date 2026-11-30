@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from 'node:fs'
 import { test, expect } from '@playwright/test'
 import { backingTrack, projectWithTakes, record } from './fixtures.mjs'
-import { drag, openTimeline, saving, server, shiftClick } from './helpers.mjs'
+import { drag, openTimeline, plain, saving, server, shiftClick } from './helpers.mjs'
 
 test('record a take and see it converted', async ({ page }) => {
   page.on('pageerror', (e) => console.log('page error:', e.message))
@@ -275,7 +275,7 @@ test('recording again on a track adds to its take', async ({ page, request }) =>
 test('Shift+click selects several tracks and pieces to edit them together', async ({ page, request }) => {
   const projectId = await projectWithTakes(request, 2)
   const { tracks } = server(request, projectId)
-  const clipsOf = async () => (await tracks()).map((t) => t.takes[0].clips)
+  const clipsOf = async () => (await tracks()).map((t) => plain(t.takes[0].clips))
   const { x, lane, ruler } = await openTimeline(page, projectId)
 
   // Select both tracks, then T splits both at the playhead (2 s).
