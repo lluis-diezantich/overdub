@@ -260,3 +260,40 @@ def test_punch_in_exports_the_old_take_around_the_new_one(store: Store) -> None:
     assert np.allclose(out[f : SR - f], 0.5)
     assert np.allclose(out[SR + f : 2 * SR - f], -0.5)
     assert np.allclose(out[2 * SR + f : 4 * SR - f], 0.5)
+
+
+def test_each_track_exports_on_its_own_with_its_own_sound(store: Store) -> None:
+    project = project_with(store, track(0, name='Bass'), track(1, name='Voice/1'))
+    recorded_take(store, project, track(0)['id'], flash_at=1.0)
+    recorded_take(store, project, track(1)['id'], flash_at=2.0)
+    data = project.read()
+    # Bass starts 2 s in, so the project is 5 s long and the voice ends at 4 s.
+    data['tracks'][0]['takes'][0]['clips'] = [{'start': 2.0, 'offset': 0.5, 'length': 3.0}]
+    project.write(data)
+
+    job = Job('j', 'export', project.id, 'tracks', {'format': 'tracks'})
+    result = export_runner(store)(job)
+
+    names = [f['file'] for f in result['files']]
+    assert len(names) == 2
+    assert names[0].endswith(' - Bass.mp4')
+    assert names[1].endswith(' - Voice 1.mp4')
+    bass, voice = (project.exports_dir / n for n in names)
+    for path in (bass, voice):
+        meta = json.loads(
+            subprocess.run(
+                ['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', str(path)],
+                capture_output=True, check=True,
+            ).stdout
+        )  # fmt: skip
+        video = next(s for s in meta['streams'] if s['codec_type'] == 'video')
+        assert (video['width'], video['height']) == (1920, 1080)
+        assert float(meta['format']['duration']) == pytest.approx(5.0, abs=0.1)
+    # Each file has only its own track's sound: the bass is silent until it starts at 2 s.
+    bass_audio = decode(bass)
+    voice_audio = decode(voice)
+    assert np.abs(bass_audio[: int(1.8 * SR)]).max() < 0.01
+    assert np.abs(voice_audio[: int(1.8 * SR)]).max() > 0.1
+    assert int(np.argmax(brightness(bass, '1920:1080:0:0'))) == 75
+    assert int(np.argmax(brightness(voice, '1920:1080:0:0'))) == 60
+    assert job.progress > 0.9

@@ -31,6 +31,14 @@ export class ExportPanel {
     this.labels = h('input', { type: 'checkbox', checked: true })
     this.videoButton = h('button', { onclick: () => this.start('video') }, 'Export video (MP4)')
     this.audioButton = h('button', { onclick: () => this.start('audio') }, 'Export audio (WAV)')
+    this.tracksButton = h(
+      'button',
+      {
+        onclick: () => this.start('tracks'),
+        title: 'One full-frame video per track, each with only its own sound, all as long as the project',
+      },
+      'Export each track (MP4s)',
+    )
     this.bar = h('div.progress-fill')
     this.status = h('p.export-status')
     this.files = h('ul.exports')
@@ -38,7 +46,7 @@ export class ExportPanel {
       'section.export',
       h('h2', 'Export'),
       h('div.export-options', h('label', this.labels, ' Track names'), h('label', this.border, ' Border')),
-      h('div.buttons', this.videoButton, this.audioButton),
+      h('div.buttons', this.videoButton, this.tracksButton, this.audioButton),
       h('div.progress', this.bar),
       this.status,
       this.files,
@@ -49,12 +57,13 @@ export class ExportPanel {
   async listFiles() {
     const files = await api.exports(this.projectId)
     this.files.replaceChildren(
-      ...files.slice(0, 5).map((f) => h('li', h('a', { href: f.url, download: f.file }, f.file))),
+      ...files.slice(0, 10).map((f) => h('li', h('a', { href: f.url, download: f.file }, f.file))),
     )
   }
 
   busy(on) {
     this.videoButton.disabled = on
+    this.tracksButton.disabled = on
     this.audioButton.disabled = on
     this.el.classList.toggle('working', on)
   }
@@ -62,7 +71,7 @@ export class ExportPanel {
   async start(kind) {
     const project = this.project()
     const body = { kind, border: this.border.checked }
-    if (kind === 'video' && this.labels.checked) {
+    if (kind !== 'audio' && this.labels.checked) {
       body.labels = Object.fromEntries(gridTracks(project.tracks).map((t) => [t.id, labelImage(t.name)]))
     }
     this.busy(true)
@@ -78,9 +87,10 @@ export class ExportPanel {
       }
       if (job.state === 'error') throw new Error(job.error)
       this.bar.style.width = '100%'
+      const files = job.result.files ?? [job.result]
       this.status.replaceChildren(
         'Done: ',
-        h('a', { href: job.result.url, download: job.result.file }, job.result.file),
+        ...files.flatMap((f, i) => [i ? ', ' : '', h('a', { href: f.url, download: f.file }, f.file)]),
         job.result.clipped ? ' The mix is louder than full scale and may distort: turn some tracks down.' : '',
       )
       this.listFiles()

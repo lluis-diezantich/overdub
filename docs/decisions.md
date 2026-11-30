@@ -113,3 +113,7 @@ Recording on a track that already has a take no longer makes a new take: the rec
 ## D28 — Shift+click selects several tracks and pieces (2026-11-30, accepted)
 
 The page keeps a set of selected tracks and a list of selected pieces (by what they are, not where they are in the list, so they're still found after other edits). Split at the playhead, Delete, dragging a selected piece, and mute, solo and volume apply to everything selected, each as one save and one undo step. Trimming stays per piece, and recording goes to the track clicked last. The selection isn't saved.
+
+## D29 — Export each track as its own video (2026-11-30, accepted)
+
+"Export each track" makes one 1080p MP4 per track that would be in the grid (audible, with video): the track's pieces full frame, cropped to fill, with only that track's audio at its volume. Every file is as long as the whole project and keeps each piece where it is on the timeline, so the files line up when placed side by side in a video editor. They're named after the project, the export time and the track. Tracks without video are skipped; their sound is in the audio export.

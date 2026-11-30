@@ -26,7 +26,7 @@ CHUNK = 1 << 16
 RECORDING_TYPES = {'video/webm': 'webm', 'video/mp4': 'mp4', 'audio/webm': 'webm', 'audio/mp4': 'mp4'}
 IMPORT_TYPES = ('mp3', 'wav', 'm4a', 'flac')
 TAKE_FILES = {'video': 'video.mp4', 'audio': 'audio.wav', 'peaks': 'peaks.json'}
-EXPORT_NAME = re.compile(r'[\w\- ]{1,80}\.(mp4|wav)')
+EXPORT_NAME = re.compile(r'[\w\- ]{1,140}\.(mp4|wav)')
 PNG_DATA_URL = 'data:image/png;base64,'
 
 Query = dict[str, list[str]]
@@ -304,8 +304,8 @@ class Handler(BaseHTTPRequestHandler):
         store = self.server.store
         project = store.project(pid)
         kind = body.get('kind')
-        if kind not in ('video', 'audio'):
-            raise InvalidInput('export kind must be video or audio')
+        if kind not in ('video', 'audio', 'tracks'):
+            raise InvalidInput('export kind must be video, audio or tracks')
         params: dict[str, Any] = {'format': kind, 'border': boolean(body.get('border', False), 'border')}
         labels = obj(body.get('labels', {}), 'labels')
         if labels:

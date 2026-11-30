@@ -82,12 +82,14 @@ def plan(project: Project) -> list[Part]:
 FADE = 0.005
 
 
-def mix(parts: list[Part], sr: int = SR) -> np.ndarray:
+def mix(parts: list[Part], sr: int = SR, length: float | None = None) -> np.ndarray:
     """Stereo mix of the parts at their timeline positions and volumes; mono takes go to both sides.
 
-    Each part fades in and out over 5 ms, as in the browser, so cuts don't click.
+    Each part fades in and out over 5 ms, as in the browser, so cuts don't click. Without `length`, the
+    mix ends where the last part does.
     """
-    length = max((p.start + p.length for p in parts), default=0.0)
+    if length is None:
+        length = max((p.start + p.length for p in parts), default=0.0)
     out = np.zeros((math.ceil(length * sr), 2), dtype=np.float32)
     for part in parts:
         # Like the browser, a mono take plays at full level on both sides (ffmpeg's own upmix is 3 dB lower).
@@ -219,9 +221,15 @@ def run_with_progress(cmd: list[str], length: float, job: Job, done: float, todo
         raise JobFailed('the video could not be made (see the server log)')
 
 
-def file_name(project_name: str, ext: str, now: datetime | None = None) -> str:
-    stem = ' '.join(re.sub(r'[^\w\- ]+', ' ', project_name).split())[:60] or 'export'
-    return f'{stem} {(now or datetime.now()).strftime("%Y-%m-%d %H-%M")}.{ext}'
+def safe_name(text: str, limit: int) -> str:
+    return ' '.join(re.sub(r'[^\w\- ]+', ' ', text).split())[:limit].strip()
+
+
+def file_name(project_name: str, ext: str, now: datetime | None = None, track: str | None = None) -> str:
+    stem = safe_name(project_name, 60) or 'export'
+    when = (now or datetime.now()).strftime('%Y-%m-%d %H-%M')
+    suffix = f' - {safe_name(track, 40) or "track"}' if track is not None else ''
+    return f'{stem} {when}{suffix}.{ext}'
 
 
 def export_runner(store: Store):
@@ -246,6 +254,8 @@ def run_export(project: Project, job: Job, labels_dir: Path | None) -> dict[str,
     length = len(audio) / SR
     job.report(0.1)
     fmt = job.params['format']
+    if fmt == 'tracks':
+        return export_tracks(project, job, parts, length, labels_dir)
     name = file_name(project.read()['name'], 'mp4' if fmt == 'video' else 'wav')
     out = project.exports_dir / name
     project.exports_dir.mkdir(exist_ok=True)
@@ -277,3 +287,33 @@ def run_export(project: Project, job: Job, labels_dir: Path | None) -> dict[str,
         'length': round(length, 3),
         'clipped': peak > 1.0,
     }
+
+
+def export_tracks(
+    project: Project, job: Job, parts: list[Part], length: float, labels_dir: Path | None
+) -> dict[str, Any]:
+    """One full-frame video per track with video, each with only that track's audio. Every file is as long
+    as the whole project, so they line up when put side by side in a video editor."""
+    tiles = video_tiles(parts)
+    if not tiles:
+        raise JobFailed('none of the audible tracks has video; export audio only instead')
+    now = datetime.now()
+    project_name = project.read()['name']
+    files = []
+    for i, tile in enumerate(tiles):
+        own = [p for p in parts if p.track_id == tile.track_id]
+        name = file_name(project_name, 'mp4', now, own[0].name)
+        tmp = project.exports_dir / f'.{name}.tmp.mp4'
+        audio_file = project.exports_dir / f'.track-{tile.track_id}.wav'
+        label = labels_dir / f'{tile.track_id}.png' if labels_dir else None
+        labels = {tile.track_id: label} if label and label.is_file() else {}
+        try:
+            write_wav(audio_file, mix(own, length=length))
+            cmd = video_command([tile], length, audio_file, tmp, False, labels)
+            run_with_progress(cmd, length, job, 0.1 + 0.9 * i / len(tiles), 0.9 / len(tiles))
+            tmp.replace(project.exports_dir / name)
+        finally:
+            tmp.unlink(missing_ok=True)
+            audio_file.unlink(missing_ok=True)
+        files.append({'file': name, 'url': f'/api/projects/{project.id}/exports/{name}'})
+    return {'files': files, 'length': round(length, 3)}
