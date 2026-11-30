@@ -28,7 +28,9 @@ export async function projectView(root, projectId) {
   let stream = null
   let recorder = null
   let recording = null
+  // Recording goes to `selectedTrack`, the track clicked last; Shift+click selects more for editing together.
   let selectedTrack = state.data.tracks[0]?.id ?? null
+  let selectedTracks = new Set(selectedTrack ? [selectedTrack] : [])
   let frame = null
   const player = new Player(engine, (takeId) => api.takeUrl(projectId, takeId, 'audio'))
   const grid = new VideoGrid((takeId) => api.takeUrl(projectId, takeId, 'video'))
@@ -75,7 +77,7 @@ export async function projectView(root, projectId) {
     project: () => state.data,
     position: () => player.heardPosition(),
     recording: () => recording && { trackId: recording.trackId, from: recording.from },
-    selected: () => selectedTrack,
+    selected: () => selectedTracks,
     loop: () => loop,
     onLoop: (next) => setLoop({ ...next, active: true }),
     onLoopToggle: () => toggleLoop(),
@@ -83,12 +85,8 @@ export async function projectView(root, projectId) {
     onMenu: (target) => openMenu(target),
     peaksUrl: (takeId) => api.takeUrl(projectId, takeId, 'peaks'),
     onSeek: (t) => seek(t),
-    onSelect: (trackId) => {
-      selectedTrack = trackId
-      renderTracks()
-    },
-    onClip: (trackId, takeId, index, clip) =>
-      editClips(trackId, takeId, (clips) => clips.map((c, i) => (i === index ? clip : c))),
+    onSelect: (trackId, mode) => select(trackId, mode),
+    onClips: (changes) => moveClips(changes),
   })
   const settingsEl = h('div.settings')
   let blocked = false
@@ -139,6 +137,7 @@ export async function projectView(root, projectId) {
         if (track.gridSlot < 0) throw new Error('This project already has 8 tracks.')
         await state.change((p) => p.tracks.push(track))
         selectedTrack = track.id
+        selectedTracks = new Set([track.id])
       }
       player.stop()
       const trackId = selectedTrack
@@ -248,35 +247,83 @@ export async function projectView(root, projectId) {
     track.takes = track.takes.filter((k) => !ids.has(k.id) || usedBy(track, k.id))
   }
 
-  // Edits queue up behind any save in progress, so work out which piece to change when the edit runs.
-  function splitAtPlayhead() {
-    const track = state.data.tracks.find((t) => t.id === selectedTrack)
-    const take = track?.takes.find((k) => k.id === track.activeTakeId)
-    const duration = take && ((c) => sourceTake(track, take, c)?.info?.duration ?? null)
-    const at = player.heardPosition()
-    const index = take ? clipIndexAt(take.clips, duration, at) : -1
-    if (index < 0 || duration(take.clips[index]) == null) {
-      return toast('Put the playhead over a take on the selected track to split it.')
+  // 'only' selects just this track, 'add' adds it, 'toggle' adds or removes it; with no mode, a track
+  // that's already selected keeps the selection as it is.
+  function select(trackId, mode) {
+    if (mode === 'toggle' && selectedTracks.has(trackId)) {
+      selectedTracks.delete(trackId)
+      if (selectedTrack === trackId) selectedTrack = [...selectedTracks].at(-1) ?? null
+    } else {
+      if (mode === 'only' || (!mode && !selectedTracks.has(trackId))) selectedTracks = new Set()
+      selectedTracks.add(trackId)
+      selectedTrack = trackId
     }
-    editClips(track.id, take.id, (clips) => splitClip(clips, clipIndexAt(clips, duration, at), at, duration) ?? clips)
+    renderTracks()
+  }
+
+  // The tracks an edit on `track` applies to: all selected ones if it's one of them.
+  function targets(track) {
+    return selectedTracks.has(track.id) ? [...selectedTracks] : [track.id]
+  }
+
+  const durationIn = (track, take) => (c) => sourceTake(track, take, c)?.info?.duration ?? null
+
+  // Edits queue up behind any save in progress, so work out which pieces to change when the edit runs.
+  function splitAtPlayhead() {
+    const at = player.heardPosition()
+    const splittable = (track) => {
+      const take = activeTake(track)
+      const duration = take && durationIn(track, take)
+      const index = take ? clipIndexAt(take.clips, duration, at) : -1
+      return index >= 0 && duration(take.clips[index]) != null
+    }
+    const ids = [...selectedTracks].filter((id) => splittable(state.data.tracks.find((t) => t.id === id) ?? {}))
+    if (!ids.length) return toast('Put the playhead over a take on a selected track to split it.')
+    edit((d) => {
+      for (const id of ids) {
+        const track = state.data.tracks.find((t) => t.id === id)
+        const take = d.tracks.find((t) => t.id === id)?.takes.find((k) => k.id === track?.activeTakeId)
+        if (!take) continue
+        const duration = durationIn(track, activeTake(track))
+        take.clips = splitClip(take.clips, clipIndexAt(take.clips, duration, at), at, duration) ?? take.clips
+      }
+    })
   }
 
   function deletePicked() {
-    if (timeline.pickedIndex() < 0) return toast('Click a piece of a take first, then press Delete.')
-    const { trackId, takeId, clip } = timeline.picked
-    const key = JSON.stringify(clip)
-    timeline.picked = null
+    const picks = timeline.livePicks()
+    if (!picks.length) return toast('Click a piece of a take first (Shift+click for more), then press Delete.')
+    timeline.picks = []
     edit((d) => {
-      const track = d.tracks.find((t) => t.id === trackId)
-      const take = track?.takes.find((k) => k.id === takeId)
-      if (!take) return
-      const before = new Set(take.clips.map((c) => c.take).filter(Boolean))
-      take.clips = take.clips.filter((c) => JSON.stringify(c) !== key)
-      // The last piece goes: the take goes with it.
-      if (!take.clips.length) {
-        take.clips = [clip]
-        dropTake(track, takeId)
-      } else dropUnused(track, before)
+      for (const { trackId, takeId, clip } of picks) {
+        const track = d.tracks.find((t) => t.id === trackId)
+        const take = track?.takes.find((k) => k.id === takeId)
+        if (!take) continue
+        const key = JSON.stringify(clip)
+        const before = new Set(take.clips.map((c) => c.take).filter(Boolean))
+        take.clips = take.clips.filter((c) => JSON.stringify(c) !== key)
+        // The last piece goes: the take goes with it.
+        if (!take.clips.length) {
+          take.clips = [clip]
+          dropTake(track, takeId)
+        } else dropUnused(track, before)
+      }
+    })
+  }
+
+  // Pieces dragged on the timeline, found again by what they were when the edit runs.
+  function moveClips(changes) {
+    edit((d) => {
+      for (const { trackId, takeId, clip, to } of changes) {
+        const take = d.tracks.find((t) => t.id === trackId)?.takes.find((k) => k.id === takeId)
+        const key = JSON.stringify(clip)
+        const i = take ? take.clips.findIndex((c) => JSON.stringify(c) === key) : -1
+        if (i >= 0) take.clips[i] = to
+      }
+      for (const { trackId, takeId } of changes) {
+        const take = d.tracks.find((t) => t.id === trackId)?.takes.find((k) => k.id === takeId)
+        if (take) take.clips = sortClips(take.clips)
+      }
     })
   }
 
@@ -362,7 +409,8 @@ export async function projectView(root, projectId) {
 
   function deleteTrack(track) {
     edit((d) => (d.tracks = d.tracks.filter((t) => t.id !== track.id)))
-    if (selectedTrack === track.id) selectedTrack = null
+    selectedTracks.delete(track.id)
+    if (selectedTrack === track.id) selectedTrack = [...selectedTracks].at(-1) ?? null
   }
 
   function toStart() {
@@ -481,13 +529,28 @@ export async function projectView(root, projectId) {
   function renderTracks() {
     const p = state.data
     const update = (track, mutate) => edit((d) => mutate(d.tracks.find((t) => t.id === track.id)))
+    // Mute, solo and volume on a selected track change every selected track.
+    const updateAll = (track, mutate) =>
+      edit((d) => {
+        for (const id of targets(track)) {
+          const t = d.tracks.find((x) => x.id === id)
+          if (t) mutate(t)
+        }
+      })
     tracksEl.replaceChildren(
       h('div.ruler-space'),
       ...p.tracks.map((track) => {
         const active = track.takes.find((k) => k.id === track.activeTakeId)
         return h(
-          `div.track${track.id === selectedTrack ? '.selected' : ''}`,
-          { onclick: () => ((selectedTrack = track.id), renderTracks()), dataset: { track: track.id } },
+          `div.track${selectedTracks.has(track.id) ? '.selected' : ''}`,
+          {
+            dataset: { track: track.id },
+            onclick: (e) => {
+              // Using a control keeps the selection, so it can apply to all of it.
+              if (e.target.closest('button, input, select')) return select(track.id)
+              select(track.id, e.shiftKey ? 'toggle' : 'only')
+            },
+          },
           h('input.track-name', {
             value: track.name,
             'aria-label': 'Track name',
@@ -498,7 +561,10 @@ export async function projectView(root, projectId) {
             {
               title: 'Mute',
               'aria-pressed': String(track.muted),
-              onclick: () => update(track, (t) => (t.muted = !t.muted)),
+              onclick: () => {
+                const muted = !track.muted
+                updateAll(track, (t) => (t.muted = muted))
+              },
             },
             'M',
           ),
@@ -507,7 +573,10 @@ export async function projectView(root, projectId) {
             {
               title: 'Solo',
               'aria-pressed': String(track.solo),
-              onclick: () => update(track, (t) => (t.solo = !t.solo)),
+              onclick: () => {
+                const solo = !track.solo
+                updateAll(track, (t) => (t.solo = solo))
+              },
             },
             'S',
           ),
@@ -519,10 +588,10 @@ export async function projectView(root, projectId) {
             value: track.volume,
             'aria-label': 'Volume',
             oninput: (e) => {
-              volumeOverrides[track.id] = Number(e.target.value)
+              for (const id of targets(track)) volumeOverrides[id] = Number(e.target.value)
               player.updateMix(state.data, volumeOverrides)
             },
-            onchange: (e) => update(track, (t) => (t.volume = Number(e.target.value))),
+            onchange: (e) => updateAll(track, (t) => (t.volume = Number(e.target.value))),
           }),
           versions(track).length > 1 &&
             h(
@@ -581,7 +650,7 @@ export async function projectView(root, projectId) {
           state.history.record(before)
           return res.takeId
         })
-        selectedTrack = track.id
+        select(track.id, 'only')
         watch(takeId)
       } catch (e) {
         toast(`Couldn't import "${file.name}": ${e.message}`, 'error')
@@ -593,8 +662,7 @@ export async function projectView(root, projectId) {
     const track = newTrack(state.data.tracks)
     if (track.gridSlot < 0) return toast('A project can have up to 8 tracks.', 'error')
     await edit((d) => d.tracks.push(track))
-    selectedTrack = track.id
-    renderTracks()
+    select(track.id, 'only')
   }
 
   function render() {

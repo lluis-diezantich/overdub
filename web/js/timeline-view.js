@@ -10,17 +10,20 @@ const COLORS = ['#6cc3a8', '#e3b04b', '#8fa8e8', '#e88aa8', '#b3d36b', '#d99a6c'
 // Takes still converting have no length yet; show them this long.
 const PENDING_LENGTH = 2
 
+const pickKey = (p) => `${p.trackId}|${p.takeId}|${JSON.stringify(p.clip)}`
+
 // Ruler, waveforms, playhead and clip dragging, drawn on one canvas that covers only the visible part.
 export class TimelineView {
   constructor(options) {
-    // Getters: project, position, recording, selected, loop. Actions: onSeek, onSelect, onClip, onLoop,
+    // Getters: project, position, recording, selected (a Set of track ids), loop. Actions: onSeek,
+    // onSelect(trackId, 'only' | 'add' | 'toggle'), onClips([{ trackId, takeId, clip, to }]), onLoop,
     // onLoopToggle, onLoopRemove, onMenu. peaksUrl(takeId).
     Object.assign(this, options)
     this.view = { left: 0, pxPerSec: 40 }
     this.peaks = new Map()
     this.drag = null
-    // The piece last clicked, for Delete: { trackId, takeId, clip }.
-    this.picked = null
+    // The selected pieces, for Delete and dragging together: [{ trackId, takeId, clip }].
+    this.picks = []
     this.canvas = h('canvas')
     this.el = h('div.lanes', this.canvas)
     this.canvas.addEventListener('pointerdown', (e) => this.down(e))
@@ -115,12 +118,44 @@ export class TimelineView {
     }
     const { track, g, index, mode } = this.hit(e)
     if (!track) return
-    this.onSelect(track.id)
-    this.picked = mode ? { trackId: track.id, takeId: g.take.id, clip: g.take.clips[index] } : null
+    const pick = mode && { trackId: track.id, takeId: g.take.id, clip: g.take.clips[index] }
+    if (e.shiftKey) {
+      // Shift+click adds a piece (or a track) to the selection, or takes it out.
+      if (pick) {
+        const had = this.isPicked(pick)
+        this.picks = had ? this.picks.filter((p) => pickKey(p) !== pickKey(pick)) : [...this.picks, pick]
+        if (!had) this.onSelect(track.id, 'add')
+      } else this.onSelect(track.id, 'toggle')
+      return
+    }
+    // Dragging one of several selected pieces moves them all; otherwise this piece becomes the selection.
+    const group = pick && mode === 'move' && this.isPicked(pick) && this.livePicks().length > 1
+    if (!group) {
+      this.picks = pick ? [pick] : []
+      this.onSelect(track.id, 'only')
+    }
     if (!mode) return
     this.canvas.setPointerCapture(e.pointerId)
     const original = g.take.clips[index]
-    this.drag = { mode, trackId: track.id, takeId: g.take.id, index, startX: x, original, draft: original, g }
+    this.drag = { mode, trackId: track.id, takeId: g.take.id, index, startX: x, original, draft: original, g, group }
+  }
+
+  isPicked(pick) {
+    const key = pickKey(pick)
+    return this.picks.some((p) => pickKey(p) === key)
+  }
+
+  // The selected pieces that still exist, with where they are in their take now.
+  livePicks() {
+    const out = []
+    for (const p of this.picks) {
+      const track = this.project().tracks.find((t) => t.id === p.trackId)
+      if (!track || track.activeTakeId !== p.takeId) continue
+      const key = JSON.stringify(p.clip)
+      const index = track.takes.find((k) => k.id === p.takeId).clips.findIndex((c) => JSON.stringify(c) === key)
+      if (index >= 0) out.push({ ...p, index })
+    }
+    return out
   }
 
   move(e) {
@@ -149,6 +184,14 @@ export class TimelineView {
       return this.onLoop(dragLoop(drag.original, drag.mode.slice(5), delta, options))
     }
     drag.draft = dragClip(drag.original, drag.g.duration(drag.original), drag.mode, delta, options)
+    if (drag.group) {
+      // Every selected piece moves by what the dragged one moved, and none goes before the start.
+      const picks = this.livePicks()
+      const shift = Math.max(drag.draft.start - drag.original.start, -Math.min(...picks.map((p) => p.clip.start)))
+      drag.drafts = new Map(
+        picks.map((p) => [pickKey(p), { ...p.clip, start: Math.round((p.clip.start + shift) * 1e6) / 1e6 }]),
+      )
+    }
   }
 
   up(e) {
@@ -160,19 +203,12 @@ export class TimelineView {
     // A click on the loop (without dragging it) turns it on or off.
     if (drag.mode.startsWith('loop-') && drag.mode !== 'loop-new' && !drag.moved) return this.onLoopToggle()
     if (drag.mode.startsWith('loop-')) return
-    if (JSON.stringify(drag.draft) !== JSON.stringify(drag.original)) {
-      this.picked = { trackId: drag.trackId, takeId: drag.takeId, clip: drag.draft }
-      this.onClip(drag.trackId, drag.takeId, drag.index, drag.draft)
-    }
-  }
-
-  // Where the picked piece is in its take now, or -1 if it's gone (deleted, undone, split…).
-  pickedIndex() {
-    const p = this.picked
-    const track = p && this.project().tracks.find((t) => t.id === p.trackId)
-    if (!track || track.activeTakeId !== p.takeId) return -1
-    const key = JSON.stringify(p.clip)
-    return track.takes.find((k) => k.id === p.takeId).clips.findIndex((c) => JSON.stringify(c) === key)
+    if (JSON.stringify(drag.draft) === JSON.stringify(drag.original)) return
+    const changes = drag.group
+      ? this.livePicks().map((p) => ({ ...p, to: drag.drafts.get(pickKey(p)) }))
+      : [{ trackId: drag.trackId, takeId: drag.takeId, clip: drag.original, to: drag.draft }]
+    this.picks = changes.map((c) => ({ trackId: c.trackId, takeId: c.takeId, clip: c.to }))
+    this.onClips(changes)
   }
 
   doubleClick(e) {
@@ -188,7 +224,8 @@ export class TimelineView {
     if (!track) return
     this.onSelect(track.id)
     if (g && index != null) {
-      this.picked = { trackId: track.id, takeId: g.take.id, clip: g.take.clips[index] }
+      const pick = { trackId: track.id, takeId: g.take.id, clip: g.take.clips[index] }
+      if (!this.isPicked(pick)) this.picks = [pick]
       this.onMenu({ kind: 'clip', trackId: track.id, take: g.take, index, time: xToTime(x, this.view), event: e })
     }
   }
@@ -261,7 +298,7 @@ export class TimelineView {
   drawLane(track, i) {
     const { ctx, width, view } = this
     const y = RULER + i * ROW
-    ctx.fillStyle = track.id === this.selected() ? 'rgb(108 195 168 / 0.07)' : 'transparent'
+    ctx.fillStyle = this.selected().has(track.id) ? 'rgb(108 195 168 / 0.07)' : 'transparent'
     ctx.fillRect(0, y, width, ROW)
     ctx.fillStyle = '#2c313a'
     ctx.fillRect(0, y + ROW - 1, width, 1)
@@ -271,7 +308,9 @@ export class TimelineView {
     const dim = track.muted || (this.project().tracks.some((t) => t.solo) && !track.solo)
     g.take.clips.forEach((original, index) => {
       const drag = this.drag
-      const clip = drag && drag.takeId === g.take.id && drag.index === index ? drag.draft : original
+      const key = pickKey({ trackId: track.id, takeId: g.take.id, clip: original })
+      const clip =
+        drag?.drafts?.get(key) ?? (drag && drag.takeId === g.take.id && drag.index === index ? drag.draft : original)
       const x0 = timeToX(clip.start, view)
       const x1 = timeToX(clipEnd(clip, g.shown(clip)), view)
       if (x1 < 0 || x0 > width) return
@@ -280,7 +319,7 @@ export class TimelineView {
       ctx.globalAlpha = dim ? 0.35 : 1
       ctx.fillStyle = 'rgb(255 255 255 / 0.06)'
       ctx.fillRect(x0, top, x1 - x0, hgt)
-      const picked = this.pickedIndex() === index && this.picked.takeId === g.take.id
+      const picked = this.isPicked({ trackId: track.id, takeId: g.take.id, clip: original })
       ctx.fillStyle = picked ? 'rgb(255 255 255 / 0.14)' : 'rgb(255 255 255 / 0)'
       ctx.fillRect(x0, top, x1 - x0, hgt)
       ctx.strokeStyle = color

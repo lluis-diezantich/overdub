@@ -109,3 +109,7 @@ A piece (clip) may now name another take of the same track (`"take": "<id>"`) as
 ## D27 — Recording on a track adds to its take (2026-11-30, accepted, replaces the Punch-in button and take versions of D26)
 
 Recording on a track that already has a take no longer makes a new take: the recording is added to the existing take as a piece, wherever the playhead is, replacing only the stretch it covers. There is no Punch-in button and nothing new in the Take menu. The server does this when the recording is registered (the page sends the recording's length), so it is one save and one undo. Each recording is still kept as a take of its own that the track's take borrows pieces from (D26's `"take"` field); these don't show in the Take menu, and one is removed as soon as no piece uses it. The Take menu only appears for projects that already have several separate takes from before this change; making alternative takes on purpose is left out for now.
+
+## D28 — Shift+click selects several tracks and pieces (2026-11-30, accepted)
+
+The page keeps a set of selected tracks and a list of selected pieces (by what they are, not where they are in the list, so they're still found after other edits). Split at the playhead, Delete, dragging a selected piece, and mute, solo and volume apply to everything selected, each as one save and one undo step. Trimming stays per piece, and recording goes to the track clicked last. The selection isn't saved.

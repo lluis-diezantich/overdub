@@ -301,3 +301,69 @@ test('recording again on a track adds to its take', async ({ page, request }) =>
   await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(async () => (await clips()).length).toBe(2)
 })
+
+test('Shift+click selects several tracks and pieces to edit them together', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 2)
+  const clipsOf = async () =>
+    (await (await request.get(`/api/projects/${projectId}`)).json()).tracks.map((t) => t.takes[0].clips)
+  const tracks = async () => (await (await request.get(`/api/projects/${projectId}`)).json()).tracks
+  await page.goto(`/#/project/${projectId}`)
+  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
+  const canvas = page.locator('.lanes canvas')
+  await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  const box = await canvas.boundingBox()
+  const lane = (i) => box.y + 28 + 76 * i + 38
+  const saved = () => page.waitForResponse((r) => r.request().method() === 'PUT')
+  // page.mouse.click ignores modifiers, so hold Shift down around the click.
+  const shiftClick = async (x, y) => {
+    await page.keyboard.down('Shift')
+    await page.mouse.click(x, y)
+    await page.keyboard.up('Shift')
+  }
+  const press = async (key) => {
+    const done = saved()
+    await page.keyboard.press(key)
+    await done
+  }
+
+  // Select both tracks, then T splits both at the playhead (2 s = 80 px).
+  await page.mouse.click(box.x + 40, lane(0))
+  await shiftClick(box.x + 40, lane(1))
+  await expect(page.locator('.track.selected')).toHaveCount(2)
+  await page.mouse.click(box.x + 80, box.y + 10)
+  await press('t')
+  expect(await clipsOf()).toEqual([
+    [
+      { start: 0, offset: 0, length: 2 },
+      { start: 2, offset: 2, length: null },
+    ],
+    [
+      { start: 0, offset: 0, length: 2 },
+      { start: 2, offset: 2, length: null },
+    ],
+  ])
+
+  // Select the second piece on both tracks and drag them together: 1.2 s later snaps to the beat at 3 s.
+  await page.mouse.click(box.x + 120, lane(0))
+  await shiftClick(box.x + 120, lane(1))
+  const moved = saved()
+  await page.mouse.move(box.x + 120, lane(0))
+  await page.mouse.down()
+  await page.mouse.move(box.x + 168, lane(0), { steps: 5 })
+  await page.mouse.up()
+  await moved
+  expect((await clipsOf()).map((c) => c[1].start)).toEqual([3, 3])
+
+  // M on one selected track mutes both; Delete removes both selected pieces.
+  const firstHead = page.locator('.track').first()
+  const muted = saved()
+  await firstHead.getByRole('button', { name: 'M' }).click()
+  await muted
+  expect((await tracks()).map((t) => t.muted)).toEqual([true, true])
+  await press('Delete')
+  expect(await clipsOf()).toEqual([[{ start: 0, offset: 0, length: 2 }], [{ start: 0, offset: 0, length: 2 }]])
+
+  // A plain click selects just one track again.
+  await page.mouse.click(box.x + 40, lane(1))
+  await expect(page.locator('.track.selected')).toHaveCount(1)
+})
