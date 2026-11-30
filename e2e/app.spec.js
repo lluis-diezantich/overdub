@@ -114,6 +114,8 @@ test('move and trim takes on the timeline, with undo and redo', async ({ page, r
   await page.keyboard.press('ControlOrMeta+Shift+z')
   await redone
   await expect.poll(clip).toMatchObject({ length: 4.8 })
+  // Wait until the page itself shows the redone (trimmed, 4.8 s) take before picking it.
+  await expect(page.locator('.track')).toHaveAttribute('title', /^0:05/)
 
   await page.mouse.click(box.x + 150, lane)
   await page.keyboard.press('Delete')
