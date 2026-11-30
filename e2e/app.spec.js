@@ -208,6 +208,15 @@ test('split a take, delete and join pieces, and loop playback', async ({ page, r
   const seconds = await page.locator('.clock').textContent()
   expect(['0:01', '0:02', '0:03']).toContain(seconds)
   await page.keyboard.press(' ')
+
+  // One click on the loop turns it off and on; a double-click removes it.
+  const loopButton = page.getByRole('button', { name: 'Loop' })
+  await page.mouse.click(box.x + 84, box.y + 10)
+  await expect(loopButton).toHaveAttribute('aria-pressed', 'false')
+  await page.mouse.click(box.x + 84, box.y + 10)
+  await expect(loopButton).toHaveAttribute('aria-pressed', 'true')
+  await page.mouse.dblclick(box.x + 84, box.y + 10)
+  await expect(loopButton).toBeDisabled()
 })
 
 test('T splits at the playhead and Delete removes the clicked piece', async ({ page, request }) => {

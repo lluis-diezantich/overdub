@@ -78,6 +78,8 @@ export async function projectView(root, projectId) {
     selected: () => selectedTrack,
     loop: () => loop,
     onLoop: (next) => setLoop({ ...next, active: true }),
+    onLoopToggle: () => toggleLoop(),
+    onLoopRemove: () => setLoop(null),
     onMenu: (target) => openMenu(target),
     peaksUrl: (takeId) => api.takeUrl(projectId, takeId, 'peaks'),
     onSeek: (t) => seek(t),
@@ -637,7 +639,7 @@ export async function projectView(root, projectId) {
         h('button', { onclick: () => timeline.zoom(1.5), title: 'Zoom in' }, '+'),
         h(
           'span.hint',
-          'Drag a take to move it, its edges to trim. T splits at the playhead, Delete removes the clicked piece, right-click for more. Drag on the ruler to loop. Alt: no snapping.',
+          'Drag a take to move it, its edges to trim. T splits at the playhead, Delete removes the clicked piece, right-click for more. Drag on the ruler to loop; click the loop to turn it on or off, double-click to remove it. Alt: no snapping.',
         ),
       ),
       h(

@@ -12,20 +12,10 @@ const PENDING_LENGTH = 2
 
 // Ruler, waveforms, playhead and clip dragging, drawn on one canvas that covers only the visible part.
 export class TimelineView {
-  constructor({ project, position, recording, selected, loop, onSeek, onSelect, onClip, onLoop, onMenu, peaksUrl }) {
-    Object.assign(this, {
-      project,
-      position,
-      recording,
-      selected,
-      loop,
-      onSeek,
-      onSelect,
-      onClip,
-      onLoop,
-      onMenu,
-      peaksUrl,
-    })
+  constructor(options) {
+    // Getters: project, position, recording, selected, loop. Actions: onSeek, onSelect, onClip, onLoop,
+    // onLoopToggle, onLoopRemove, onMenu. peaksUrl(takeId).
+    Object.assign(this, options)
     this.view = { left: 0, pxPerSec: 40 }
     this.peaks = new Map()
     this.drag = null
@@ -39,6 +29,7 @@ export class TimelineView {
     this.canvas.addEventListener('pointercancel', () => (this.drag = null))
     this.canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false })
     this.canvas.addEventListener('contextmenu', (e) => this.menu(e))
+    this.canvas.addEventListener('dblclick', (e) => this.doubleClick(e))
     new ResizeObserver(() => this.resize()).observe(this.el)
   }
 
@@ -148,6 +139,8 @@ export class TimelineView {
       return this.onLoop(makeLoop(xToTime(drag.startX, this.view), xToTime(x, this.view), options))
     }
     if (drag.mode.startsWith('loop-')) {
+      if (!drag.moved && Math.abs(x - drag.startX) < 4) return
+      drag.moved = true
       return this.onLoop(dragLoop(drag.original, drag.mode.slice(5), delta, options))
     }
     drag.draft = dragClip(drag.original, drag.g.duration, drag.mode, delta, options)
@@ -159,6 +152,8 @@ export class TimelineView {
     if (!drag) return
     this.canvas.releasePointerCapture(e.pointerId)
     if (drag.mode === 'ruler') return this.onSeek(Math.max(0, xToTime(drag.startX, this.view)))
+    // A click on the loop (without dragging it) turns it on or off.
+    if (drag.mode.startsWith('loop-') && drag.mode !== 'loop-new' && !drag.moved) return this.onLoopToggle()
     if (drag.mode.startsWith('loop-')) return
     if (JSON.stringify(drag.draft) !== JSON.stringify(drag.original)) {
       this.picked = { trackId: drag.trackId, takeId: drag.takeId, clip: drag.draft }
@@ -173,6 +168,11 @@ export class TimelineView {
     if (!track || track.activeTakeId !== p.takeId) return -1
     const key = JSON.stringify(p.clip)
     return track.takes.find((k) => k.id === p.takeId).clips.findIndex((c) => JSON.stringify(c) === key)
+  }
+
+  doubleClick(e) {
+    const { x, lane } = this.lanePoint(e)
+    if (lane < 0 && hitLoop(this.loop(), x, this.view)) this.onLoopRemove()
   }
 
   menu(e) {
