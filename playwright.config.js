@@ -26,19 +26,6 @@ export default defineConfig({
         },
       },
     },
-    {
-      name: 'firefox',
-      use: {
-        ...devices['Desktop Firefox'],
-        launchOptions: {
-          firefoxUserPrefs: {
-            'media.navigator.streams.fake': true,
-            'media.navigator.permission.disabled': true,
-            'media.autoplay.default': 0,
-          },
-        },
-      },
-    },
   ],
   webServer: {
     command: `rm -rf e2e/.data && uv run takestack --port ${PORT} --data e2e/.data`,

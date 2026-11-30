@@ -18,18 +18,11 @@ export class Engine {
     return this.ctx
   }
 
-  async open(stream, rate = SAMPLE_RATE) {
-    this.ready ??= this.setup(rate)
+  async open(stream) {
+    this.ready ??= this.setup(SAMPLE_RATE)
     await this.ready
     this.source?.disconnect()
-    try {
-      this.source = this.ctx.createMediaStreamSource(stream)
-    } catch (e) {
-      // Firefox can't connect a microphone running at a different sample rate to the context.
-      if (e.name !== 'NotSupportedError' || !rate) throw e
-      await this.close()
-      return this.open(stream, null)
-    }
+    this.source = this.ctx.createMediaStreamSource(stream)
     this.source.connect(this.node)
     await this.ctx.resume()
   }

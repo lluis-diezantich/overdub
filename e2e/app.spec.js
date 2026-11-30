@@ -1,8 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { backingTrack, projectWithTakes } from './fixtures.mjs'
 
-test('record a take and see it converted', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'recording is only offered in Chrome')
+test('record a take and see it converted', async ({ page }) => {
   page.on('pageerror', (e) => console.log('page error:', e.message))
   await page.goto('/')
   await page.getByRole('button', { name: 'New project' }).click()
@@ -36,16 +35,6 @@ test('projects can be renamed and deleted', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Bass line' })).toHaveCount(0)
 })
 
-test('Firefox explains that recording needs Chrome', async ({ page, browserName }) => {
-  test.skip(browserName !== 'firefox')
-  await page.goto('/')
-  await page.getByRole('button', { name: 'New project' }).click()
-  await expect(page.getByText('Recording is only accurate in Chrome')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Record' })).toBeDisabled()
-  await page.goto('/#/calibrate')
-  await expect(page.getByRole('button', { name: 'Start' })).toBeDisabled()
-})
-
 test('takes play together with their videos in step', async ({ page, request }) => {
   const projectId = await projectWithTakes(request, 2)
   await page.goto(`/#/project/${projectId}`)
@@ -76,8 +65,7 @@ test('takes play together with their videos in step', async ({ page, request }) 
   await expect(tiles).toHaveCount(1)
 })
 
-test('recording a new track plays the earlier one alongside', async ({ page, request, browserName }) => {
-  test.skip(browserName !== 'chromium', 'recording is only offered in Chrome')
+test('recording a new track plays the earlier one alongside', async ({ page, request }) => {
   const projectId = await projectWithTakes(request, 1)
   await page.goto(`/#/project/${projectId}`)
   await page.getByRole('button', { name: '+ Add track' }).click()

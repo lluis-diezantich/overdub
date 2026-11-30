@@ -85,3 +85,7 @@ The mixed audio is built with numpy, sample by sample, from the same clips, mute
 ## D21 — Track-name labels are drawn by the page (2026-11-30, accepted)
 
 The Homebrew ffmpeg build has no text drawing (`drawtext`), so the page draws each label on a canvas, in its own font, and sends it as a PNG with the export request; ffmpeg only overlays the images. This needs no font setup on the server and the labels look the same as in the preview.
+
+## D22 — Chrome only, for now (2026-11-30, accepted, replaces the Firefox part of D15)
+
+The app is only made and tested for Chrome. D15 kept Firefox for everything except recording, but keeping it working meant extra code (such as reconnecting a microphone running at a different sample rate) and browser tests that need a virtual sound device on the CI machine, for a browser that isn't used. Other browsers now show a banner saying the app is made for Chrome; recording and calibration stay turned off in them. The data still keeps calibrations per browser, so adding a browser back later doesn't change the file format.

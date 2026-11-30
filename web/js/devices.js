@@ -37,7 +37,7 @@ export async function openStream({ video = true } = {}) {
 }
 
 export async function outputLabel() {
-  // Firefox doesn't list outputs without asking the user to pick one, so this can be empty.
+  // Can be empty if the browser doesn't name its outputs.
   const devices = await navigator.mediaDevices.enumerateDevices()
   const outputs = devices.filter((d) => d.kind === 'audiooutput')
   const current = outputs.find((d) => d.deviceId === 'default') ?? outputs[0]

@@ -41,7 +41,9 @@ export function browserFamily(userAgent) {
   return 'other'
 }
 
-// Firefox's delay drifts by several milliseconds while the microphone is open (see docs/decisions.md, D15),
-// so takes would not line up. Recording and calibration are only offered in Chrome.
+// The app is made for Chrome (docs/decisions.md, D15 and D22). Firefox's recording delay drifts by several
+// milliseconds, so recording and calibration are never offered in other browsers.
 export const RECORDING_BROWSER = 'chrome'
 export const ONLY_IN_CHROME = 'Recording is only accurate in Chrome. Open this page in Chrome to record.'
+export const CHROME_ONLY =
+  'takestack is made for Chrome. In other browsers some things may not work, and recording is turned off.'

@@ -1,5 +1,6 @@
 import { api } from './api.js'
 import { h } from './dom.js'
+import { browserFamily, CHROME_ONLY, RECORDING_BROWSER } from './calibration.js'
 import { calibrateView } from './views/calibrate.js'
 import { projectView } from './views/project.js'
 import { projectsView } from './views/projects.js'
@@ -24,5 +25,6 @@ async function route() {
 
 const status = await api.status()
 if (!status.ffmpeg) document.body.prepend(h('p.banner', status.message))
+if (browserFamily(navigator.userAgent) !== RECORDING_BROWSER) document.body.prepend(h('p.banner', CHROME_ONLY))
 window.addEventListener('hashchange', route)
 route()

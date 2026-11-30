@@ -37,7 +37,7 @@ jobs:
       - run: npm test
 
   e2e:
-    name: Browser (Playwright, Chrome + Firefox)
+    name: Browser (Playwright, Chrome)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -48,7 +48,7 @@ jobs:
           cache: npm
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm ci
-      - run: npx playwright install --with-deps chromium firefox
+      - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v7
         if: failure()

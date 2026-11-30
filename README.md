@@ -23,7 +23,7 @@ Projects are saved in `data/` next to the code. Use `--data <folder>` to keep th
 5. On the timeline, click the ruler to move the playhead, drag a take to move it and drag its edges to trim it. Moves snap to beats; hold **Alt** for free positioning. Pinch or use **−**/**+** to zoom, scroll sideways to move along. **⌘Z** undoes, **⇧⌘Z** redoes.
 6. **Export** makes a 1080p MP4 with every audible track that has video in a grid, and the mixed audio (the click is never included), or the mix alone as a WAV. Files are saved in the project's `exports/` folder and offered for download.
 
-**Record in Chrome.** Firefox can open, play, edit and export projects, but its recording delay drifts by several milliseconds, so recording is turned off there.
+**Use Chrome.** The app is made and tested for Chrome only. In other browsers recording is turned off (Firefox's recording delay drifts by several milliseconds) and the rest isn't tested.
 
 Bluetooth headphones, USB audio devices and external cameras aren't supported: they add delay or run on their own clock.
 
@@ -33,7 +33,7 @@ Bluetooth headphones, USB audio devices and external cameras aren't supported: t
 takestack/      Python server: storage, API, background jobs, ffmpeg conversion, calibration
 web/            The page: plain HTML, CSS and JavaScript modules, no build step
 tests/          pytest tests for the server
-e2e/            Playwright tests (Chrome and Firefox, fake camera and microphone)
+e2e/            Playwright tests (Chrome, fake camera and microphone)
 docs/           decisions.md (why things are the way they are), manual-tests.md (timing checks)
 ```
 
@@ -45,6 +45,6 @@ uv run ruff check . && uv run ruff format --check .
 npm ci                        # once: development tools for the web code
 npm test                      # JavaScript unit tests
 npm run lint && npm run format:check
-npx playwright install chromium firefox   # once
+npx playwright install chromium   # once
 npm run test:e2e              # browser tests
 ```
