@@ -1,0 +1,22 @@
+{
+  "name": "takestack-web",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"web/**/*.test.js\"",
+    "test:e2e": "playwright test",
+    "lint": "eslint web e2e *.config.js",
+    "format": "prettier --write web e2e *.config.js",
+    "format:check": "prettier --check web e2e *.config.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.1",
+    "eslint": "10.16.0",
+    "globals": "17.14.0",
+    "prettier": "3.10.1"
+  }
+}

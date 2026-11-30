@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+
+# App data (projects, recordings, settings)
+data/
+
+# Playwright
+e2e/.data/
+test-results/
+playwright-report/
+
+.DS_Store

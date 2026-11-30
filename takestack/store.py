@@ -1,0 +1,409 @@
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import secrets
+import shutil
+import threading
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+FORMAT = 1
+MAX_TRACKS = 8
+MAX_CLIPS = 64
+MAX_SECONDS = 6 * 3600
+ID_RE = re.compile(r'[0-9a-f]{12}')
+# Takes still uploading or converting are only cleaned up once this old (e.g. abandoned uploads).
+STALE_AFTER = timedelta(days=1)
+
+DEFAULT_CLICK = {'enabled': True, 'volume': 0.7, 'countIn': True}
+
+
+class NotFound(Exception):
+    pass
+
+
+class InvalidInput(ValueError):
+    pass
+
+
+class Conflict(Exception):
+    def __init__(self, current: dict[str, Any]) -> None:
+        super().__init__('project was changed elsewhere')
+        self.current = current
+
+
+def new_id() -> str:
+    return secrets.token_hex(6)
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec='seconds')
+
+
+def check_id(value: object, what: str = 'id') -> str:
+    if not isinstance(value, str) or not ID_RE.fullmatch(value):
+        raise InvalidInput(f'invalid {what}')
+    return value
+
+
+def write_json(path: Path, data: object) -> None:
+    tmp = path.with_name(f'.{path.name}.{secrets.token_hex(4)}.tmp')
+    try:
+        with tmp.open('w') as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        raise NotFound(str(path)) from None
+
+
+def number(value: object, what: str, lo: float, hi: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise InvalidInput(f'{what} must be a number')
+    if not lo <= value <= hi:
+        raise InvalidInput(f'{what} must be between {lo} and {hi}')
+    return float(value)
+
+
+def integer(value: object, what: str, lo: int, hi: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise InvalidInput(f'{what} must be a whole number')
+    if not lo <= value <= hi:
+        raise InvalidInput(f'{what} must be between {lo} and {hi}')
+    return value
+
+
+def boolean(value: object, what: str) -> bool:
+    if not isinstance(value, bool):
+        raise InvalidInput(f'{what} must be true or false')
+    return value
+
+
+def text(value: object, what: str, max_len: int = 100) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise InvalidInput(f'{what} must not be empty')
+    value = ' '.join(value.split())
+    if len(value) > max_len:
+        raise InvalidInput(f'{what} is too long')
+    return value
+
+
+def obj(value: object, what: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise InvalidInput(f'{what} must be an object')
+    return value
+
+
+def lst(value: object, what: str, max_len: int) -> list[Any]:
+    if not isinstance(value, list):
+        raise InvalidInput(f'{what} must be a list')
+    if len(value) > max_len:
+        raise InvalidInput(f'too many {what}')
+    return value
+
+
+def time_signature(value: object) -> list[int]:
+    sig = lst(value, 'time signature', 2)
+    if len(sig) != 2:
+        raise InvalidInput('time signature must be two numbers')
+    beats = integer(sig[0], 'beats per bar', 1, 16)
+    unit = integer(sig[1], 'beat unit', 1, 16)
+    if unit not in (2, 4, 8, 16):
+        raise InvalidInput('beat unit must be 2, 4, 8 or 16')
+    return [beats, unit]
+
+
+def click(value: object) -> dict[str, Any]:
+    c = obj(value, 'click')
+    return {
+        'enabled': boolean(c.get('enabled'), 'click on/off'),
+        'volume': number(c.get('volume'), 'click volume', 0, 1),
+        'countIn': boolean(c.get('countIn'), 'count-in'),
+    }
+
+
+def clip(value: object) -> dict[str, Any]:
+    c = obj(value, 'clip')
+    length = c.get('length')
+    return {
+        'start': number(c.get('start'), 'clip start', 0, MAX_SECONDS),
+        'offset': number(c.get('offset'), 'clip offset', 0, MAX_SECONDS),
+        # None means "until the end of the take", so a clip can be made before the take's length is known.
+        'length': None if length is None else number(length, 'clip length', 0.001, MAX_SECONDS),
+    }
+
+
+def clip_end(c: dict[str, Any], duration: float | None) -> float | None:
+    if c['length'] is not None:
+        return c['start'] + c['length']
+    if duration is None:
+        return None
+    return c['start'] + max(0.0, duration - c['offset'])
+
+
+class Project:
+    def __init__(self, store: Store, project_id: str) -> None:
+        self.store = store
+        self.id = project_id
+        self.dir = store.projects_dir / project_id
+        self.file = self.dir / 'project.json'
+        self.takes_dir = self.dir / 'takes'
+        self.imports_dir = self.dir / 'imports'
+        self.exports_dir = self.dir / 'exports'
+
+    def read(self) -> dict[str, Any]:
+        return read_json(self.file)
+
+    def write(self, data: dict[str, Any]) -> None:
+        write_json(self.file, data)
+
+    def take_dir(self, take_id: str) -> Path:
+        return self.takes_dir / check_id(take_id, 'take id')
+
+    def take(self, take_id: str) -> dict[str, Any]:
+        return read_json(self.take_dir(take_id) / 'take.json')
+
+    def has_take(self, take_id: str) -> bool:
+        return (self.take_dir(take_id) / 'take.json').is_file()
+
+    def write_take(self, info: dict[str, Any]) -> None:
+        write_json(self.take_dir(info['id']) / 'take.json', info)
+
+    def take_ids(self) -> list[str]:
+        if not self.takes_dir.is_dir():
+            return []
+        return sorted(p.name for p in self.takes_dir.iterdir() if ID_RE.fullmatch(p.name) and p.is_dir())
+
+    def payload(self) -> dict[str, Any]:
+        """The project as sent to the page: project.json plus each take's server-side details."""
+        data = self.read()
+        for track in data['tracks']:
+            for take in track['takes']:
+                try:
+                    info = self.take(take['id'])
+                except NotFound:
+                    info = {'status': 'error', 'error': 'take files are missing'}
+                take['info'] = {k: v for k, v in info.items() if k != 'id'}
+        return data
+
+    def summary(self) -> dict[str, Any]:
+        data = self.read()
+        length = 0.0
+        for track in data['tracks']:
+            for take in track['takes']:
+                if take['id'] != track['activeTakeId']:
+                    continue
+                try:
+                    duration = self.take(take['id']).get('duration')
+                except NotFound:
+                    continue
+                for c in take['clips']:
+                    length = max(length, clip_end(c, duration) or 0.0)
+        return {'id': self.id, 'name': data['name'], 'length': length, 'updated': data['updated']}
+
+
+class Store:
+    """Projects on disk, one folder each. Changes go through one lock so requests can't interleave."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.projects_dir = root / 'projects'
+        self.settings_file = root / 'settings.json'
+        self.projects_dir.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.RLock()
+
+    def project(self, project_id: str) -> Project:
+        project = Project(self, check_id(project_id, 'project id'))
+        if not project.file.is_file():
+            raise NotFound(project_id)
+        return project
+
+    def projects(self) -> list[Project]:
+        out = []
+        for p in self.projects_dir.iterdir():
+            if ID_RE.fullmatch(p.name) and (p / 'project.json').is_file():
+                out.append(Project(self, p.name))
+        return out
+
+    def create(self, body: dict[str, Any]) -> Project:
+        name = text(body.get('name', 'Untitled'), 'name')
+        tempo = number(body.get('tempo', 100), 'tempo', 20, 300)
+        sig = time_signature(body.get('timeSignature', [4, 4]))
+        with self.lock:
+            project = Project(self, new_id())
+            project.dir.mkdir()
+            for d in (project.takes_dir, project.imports_dir, project.exports_dir):
+                d.mkdir()
+            stamp = now()
+            project.write(
+                {
+                    'format': FORMAT,
+                    'id': project.id,
+                    'name': name,
+                    'created': stamp,
+                    'updated': stamp,
+                    'revision': 1,
+                    'tempo': tempo,
+                    'timeSignature': sig,
+                    'latencyAdjustMs': 0.0,
+                    'click': dict(DEFAULT_CLICK),
+                    'tracks': [],
+                }
+            )
+        return project
+
+    def delete(self, project_id: str) -> None:
+        with self.lock:
+            shutil.rmtree(self.project(project_id).dir)
+
+    def update(self, project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Replace the editable parts of a project. Fails with Conflict if the page's copy is out of date."""
+        body = obj(body, 'project')
+        with self.lock:
+            project = self.project(project_id)
+            data = project.read()
+            if body.get('revision') != data['revision']:
+                raise Conflict(project.payload())
+            data.update(
+                name=text(body.get('name'), 'name'),
+                tempo=number(body.get('tempo'), 'tempo', 20, 300),
+                timeSignature=time_signature(body.get('timeSignature')),
+                latencyAdjustMs=number(body.get('latencyAdjustMs'), 'latency fine-tune', -200, 200),
+                click=click(body.get('click')),
+                tracks=self._tracks(project, body.get('tracks')),
+            )
+            data['revision'] += 1
+            data['updated'] = now()
+            project.write(data)
+            return project.payload()
+
+    def _tracks(self, project: Project, value: object) -> list[dict[str, Any]]:
+        tracks = []
+        seen_tracks: set[str] = set()
+        seen_takes: set[str] = set()
+        slots: set[int] = set()
+        for t in lst(value, 'tracks', MAX_TRACKS):
+            t = obj(t, 'track')
+            track_id = check_id(t.get('id'), 'track id')
+            slot = integer(t.get('gridSlot'), 'grid position', 0, MAX_TRACKS - 1)
+            if track_id in seen_tracks:
+                raise InvalidInput('duplicate track id')
+            if slot in slots:
+                raise InvalidInput('two tracks have the same grid position')
+            seen_tracks.add(track_id)
+            slots.add(slot)
+            takes = []
+            for k in lst(t.get('takes', []), 'takes', 100):
+                k = obj(k, 'take')
+                take_id = check_id(k.get('id'), 'take id')
+                if take_id in seen_takes:
+                    raise InvalidInput('a take is used twice')
+                if not project.has_take(take_id):
+                    raise InvalidInput('unknown take')
+                seen_takes.add(take_id)
+                clips = [clip(c) for c in lst(k.get('clips'), 'clips', MAX_CLIPS)]
+                if not clips:
+                    raise InvalidInput('a take needs at least one clip')
+                duration = project.take(take_id).get('duration')
+                if duration is not None and any(c['offset'] >= duration for c in clips):
+                    raise InvalidInput('clip starts after the end of the take')
+                takes.append({'id': take_id, 'clips': clips})
+            active = t.get('activeTakeId')
+            if active is not None and active not in {k['id'] for k in takes}:
+                raise InvalidInput('active take is not in the track')
+            tracks.append(
+                {
+                    'id': track_id,
+                    'name': text(t.get('name'), 'track name', 60),
+                    'muted': boolean(t.get('muted'), 'mute'),
+                    'solo': boolean(t.get('solo'), 'solo'),
+                    'volume': number(t.get('volume'), 'volume', 0, 2),
+                    'gridSlot': slot,
+                    'activeTakeId': active,
+                    'takes': takes,
+                }
+            )
+        return tracks
+
+    def add_take(
+        self, project_id: str, track_id: str, info: dict[str, Any], first_clip: dict[str, Any]
+    ) -> str:
+        """Create a take's folder and make it the active take of the track. Returns the take id."""
+        with self.lock:
+            project = self.project(project_id)
+            data = project.read()
+            track = next((t for t in data['tracks'] if t['id'] == track_id), None)
+            if track is None:
+                raise InvalidInput('unknown track')
+            take_id = new_id()
+            project.take_dir(take_id).mkdir(parents=True)
+            project.write_take({'id': take_id, 'created': now(), **info})
+            track['takes'].append({'id': take_id, 'clips': [first_clip]})
+            track['activeTakeId'] = take_id
+            data['revision'] += 1
+            data['updated'] = now()
+            project.write(data)
+            return take_id
+
+    def update_take(self, project_id: str, take_id: str, **changes: Any) -> dict[str, Any]:
+        with self.lock:
+            project = self.project(project_id)
+            info = project.take(take_id)
+            info.update(changes)
+            project.write_take(info)
+            return info
+
+    def clean_up(self, project_id: str) -> list[str]:
+        """Delete files of takes the project no longer uses. Returns the removed take ids."""
+        with self.lock:
+            project = self.project(project_id)
+            data = project.read()
+            used = {k['id'] for t in data['tracks'] for k in t['takes']}
+            removed = []
+            for take_id in project.take_ids():
+                if take_id in used:
+                    continue
+                try:
+                    info = project.take(take_id)
+                except NotFound:
+                    info = {}
+                if info.get('status') in ('uploading', 'processing') and not _stale(info):
+                    continue
+                shutil.rmtree(project.take_dir(take_id))
+                removed.append(take_id)
+            if project.imports_dir.is_dir():
+                for f in project.imports_dir.iterdir():
+                    owner = f.name.split('.', 1)[0]
+                    if not (ID_RE.fullmatch(owner) and project.take_dir(owner).is_dir()):
+                        f.unlink()
+            return removed
+
+    def settings(self) -> dict[str, Any]:
+        try:
+            return read_json(self.settings_file)
+        except NotFound:
+            return {'latency': None}
+
+    def save_settings(self, settings: dict[str, Any]) -> None:
+        with self.lock:
+            write_json(self.settings_file, settings)
+
+
+def _stale(info: dict[str, Any]) -> bool:
+    try:
+        created = datetime.fromisoformat(info['created'])
+    except (KeyError, TypeError, ValueError):
+        return True
+    return datetime.now(UTC) - created > STALE_AFTER
