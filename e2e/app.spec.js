@@ -67,7 +67,7 @@ test('takes play together with their videos in step', async ({ page, request }) 
 test('recording a new track plays the earlier one alongside', async ({ page, request }) => {
   const projectId = await projectWithTakes(request, 1)
   await page.goto(`/#/project/${projectId}`)
-  await page.getByRole('button', { name: '+ Add track' }).click()
+  await page.getByRole('button', { name: 'Add track' }).click()
   await expect(page.locator('.track.selected')).toHaveAttribute('data-state', 'empty')
   await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
 

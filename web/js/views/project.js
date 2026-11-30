@@ -67,6 +67,31 @@ export async function projectView(root, projectId) {
   const playButton = h('button.icon-button', { onclick: () => togglePlay() })
   setIcon(playButton, 'play', 'Play (Space)')
   const tracksEl = h('div.heads')
+  // A slim strip under the last track for adding one, or importing audio as one.
+  const addButton = h('button.icon-button.sleeve-button', { onclick: () => addTrack() })
+  setIcon(addButton, 'add', 'Add track')
+  const importButton = h(
+    'label.icon-button.sleeve-button',
+    {
+      role: 'button',
+      tabindex: 0,
+      onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), e.currentTarget.click()),
+    },
+    icon('import'),
+    h('input', {
+      type: 'file',
+      accept: '.mp3,.wav,.m4a,.flac,audio/*',
+      multiple: true,
+      hidden: true,
+      onchange: (e) => {
+        importFiles([...e.target.files])
+        e.target.value = ''
+      },
+    }),
+  )
+  importButton.setAttribute('aria-label', 'Import audio (MP3, WAV, M4A, FLAC)')
+  importButton.title = 'Import audio (MP3, WAV, M4A, FLAC)'
+  const sleeve = h('div.track-sleeve', addButton, importButton)
   const exportPanel = new ExportPanel(projectId, () => state.data)
   exportPanel.el.hidden = true
   const showExport = (open) => {
@@ -630,6 +655,7 @@ export async function projectView(root, projectId) {
           h('button.small.danger.delete-track', { title: 'Delete track', onclick: () => deleteTrack(track) }, '×'),
         )
       }),
+      sleeve,
     )
   }
 
@@ -743,24 +769,6 @@ export async function projectView(root, projectId) {
           h('div.transport', h('div.time', clock, where), h('div.buttons', playButton, recordButton)),
         ),
         deviceList,
-      ),
-      h(
-        'div.timeline-tools',
-        h('button', { onclick: () => addTrack() }, '+ Add track'),
-        h(
-          'label.button',
-          'Import audio…',
-          h('input', {
-            type: 'file',
-            accept: '.mp3,.wav,.m4a,.flac,audio/*',
-            multiple: true,
-            hidden: true,
-            onchange: (e) => {
-              importFiles([...e.target.files])
-              e.target.value = ''
-            },
-          }),
-        ),
       ),
       h(
         'div.timeline',

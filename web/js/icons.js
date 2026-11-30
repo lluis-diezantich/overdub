@@ -11,6 +11,10 @@ const PATHS = {
   // Four beats, the first one accented: a bar of clicks before recording.
   countIn:
     '<rect x="3.5" y="5" width="3" height="14" rx="1" fill="currentColor"/><rect x="9" y="10" width="3" height="9" rx="1" fill="currentColor"/><rect x="14.5" y="10" width="3" height="9" rx="1" fill="currentColor"/><rect x="20" y="10" width="3" height="9" rx="1" fill="currentColor" transform="translate(-1 0)"/>',
+  add: '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  // An arrow going into a tray: the reverse of export.
+  import:
+    '<path d="M12 3.5v11M7.5 10 12 14.5 16.5 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 13.5v5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   // An arrow leaving a tray.
   export:
     '<path d="M12 3.5v11M7.5 8 12 3.5 16.5 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 13.5v5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',

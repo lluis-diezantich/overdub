@@ -767,3 +767,28 @@ details.more summary {
 .export button {
   white-space: nowrap;
 }
+
+.track-sleeve {
+  display: flex;
+  gap: 4px;
+  padding: 3px 8px;
+}
+
+.sleeve-button.icon-button {
+  min-width: 0;
+  padding: 2px 10px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sleeve-button.icon-button:hover {
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.sleeve-button .icon svg {
+  width: 16px;
+  height: 16px;
+}
