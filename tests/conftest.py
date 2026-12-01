@@ -75,6 +75,7 @@ def editable(project: dict[str, Any]) -> dict[str, Any]:
         'preRollBars',
         'click',
         'monitor',
+        'askBeforeDelete',
         'tracks',
     )
     out = {k: json.loads(json.dumps(project[k])) for k in keys}

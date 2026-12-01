@@ -11,6 +11,7 @@ const EDITABLE = [
   'preRollBars',
   'click',
   'monitor',
+  'askBeforeDelete',
   'tracks',
 ]
 

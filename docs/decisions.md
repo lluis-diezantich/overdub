@@ -157,3 +157,16 @@ A headphones button and volume knob next to the click send the microphone straig
 ## D39 — Recording round the loop makes a take each time round (2026-12-01, accepted, adds the alternative takes D27 left out)
 
 With the loop on, Record starts at the loop's start (after the pre-roll) and goes round the loop until stopped; the track being recorded is silent inside the loop and the click follows the loop's bars. It is still one recording. When it finishes, the server makes one version of the track for each whole time round: a copy of the track's take with the loop's stretch taken from that time round. The take from before stays as the first version, and the last time round is the one used. A time round stopped partway is dropped; if the first one wasn't finished, the recording is added as usual (D27). A version is a take with no recording of its own (`kind: "version"` in its take.json), whose pieces all come from other takes of the track; the take it was copied from becomes a hidden source, so D27's rule still holds: a take that another take borrows from isn't shown as a version. With two or more versions, the track head shows "‹ Take 2/5 ›" to switch between them and a bin to delete the one shown. Changing take, or any piece, while playing is heard at once: playback restarts from where it is.
+
+## D40 — The camera count only shows with the count-in on (2026-12-01, accepted, replaces part of D36)
+
+With the count-in off, nothing is shown over the camera preview during the pre-roll; "● REC" appears when recording reaches the playhead. With the count-in on, the beats left are counted as before, through the count-in and the pre-roll.
+
+## D41 — Ask before deleting a track, as a setting (2026-12-01, accepted)
+
+The × on a track head asks for confirmation first. Settings has "Ask before deleting a track" to turn that off (`askBeforeDelete` in the project, on by default; older projects get the default). Undo brings a deleted track back either way.
+
+## D42 — A shortcuts list, zoom to fit and select all (2026-12-01, accepted)
+
+? (or the ? button on the title line) opens a list of the keys and gestures; Esc, ? or a click outside closes it. Z zooms the timeline to show the whole project, and ⌘A selects every track and every piece of their takes.
+

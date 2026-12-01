@@ -279,6 +279,7 @@ class Project:
         data = self.read()
         data.setdefault('preRollBars', DEFAULT_PRE_ROLL)
         data.setdefault('monitor', dict(DEFAULT_MONITOR))
+        data.setdefault('askBeforeDelete', True)
         for track in data['tracks']:
             for take in track['takes']:
                 try:
@@ -352,6 +353,7 @@ class Store:
                     'preRollBars': DEFAULT_PRE_ROLL,
                     'click': dict(DEFAULT_CLICK),
                     'monitor': dict(DEFAULT_MONITOR),
+                    'askBeforeDelete': True,
                     'tracks': [],
                 }
             )
@@ -378,6 +380,7 @@ class Store:
                 preRollBars=integer(body.get('preRollBars', DEFAULT_PRE_ROLL), 'pre-roll', 0, 4),
                 click=click(body.get('click')),
                 monitor=monitor(body.get('monitor', DEFAULT_MONITOR)),
+                askBeforeDelete=boolean(body.get('askBeforeDelete', True), 'ask before deleting'),
                 tracks=self._tracks(project, body.get('tracks')),
             )
             data['revision'] += 1

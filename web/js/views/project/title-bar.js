@@ -2,6 +2,7 @@ import { h, renderWhenIdle } from '../../dom.js'
 import { ExportPanel } from '../../export-panel.js'
 import { icon, setIcon } from '../../icons.js'
 import { knob } from '../../knob.js'
+import { toggleShortcuts } from '../../shortcuts.js'
 
 const SIGNATURES = ['2/4', '3/4', '4/4', '5/4', '6/8', '7/8', '12/8']
 const TIMING_WARNING =
@@ -56,6 +57,11 @@ export function titleBar(ctx) {
   document.addEventListener('pointerdown', closeExport)
 
   const settingsEl = h('div.settings')
+  const helpButton = h(
+    'button.icon-button.help',
+    { title: 'Shortcuts (?)', 'aria-label': 'Shortcuts', onclick: () => toggleShortcuts() },
+    '?',
+  )
 
   // Takes are placed in seconds, so they stay put when the tempo changes; say so before changing it.
   function changeTiming(mutate) {
@@ -152,6 +158,14 @@ export function titleBar(ctx) {
             ),
           ),
           field(
+            'Ask before deleting a track',
+            h('input', {
+              type: 'checkbox',
+              checked: p.askBeforeDelete,
+              onchange: (e) => edit((d) => (d.askBeforeDelete = e.target.checked)),
+            }),
+          ),
+          field(
             'Delay fine-tune (ms)',
             h('input', {
               type: 'number',
@@ -165,6 +179,7 @@ export function titleBar(ctx) {
         ),
       ),
       exportMenu,
+      helpButton,
     )
     if (document.activeElement !== title) title.value = p.name
   })

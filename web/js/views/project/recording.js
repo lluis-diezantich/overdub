@@ -119,7 +119,7 @@ export function recordingPanel(ctx) {
             }),
         send: (takeId, part, at, blob) => api.appendPart(projectId, takeId, part, at, blob),
       })
-      ctx.setRecording({ trackId, playAt, punchAt, from, loop })
+      ctx.setRecording({ trackId, playAt, punchAt, from, loop, countIn: state.data.click.countIn })
       setIcon(recordButton, 'stop', 'Stop (Space)')
       recordButton.classList.add('on')
     } catch (e) {
@@ -161,9 +161,10 @@ export function recordingPanel(ctx) {
 
   function showProgress() {
     const recording = ctx.recording
-    badge.hidden = !recording
-    if (!recording) return
-    const left = recording.punchAt - engine.now
+    const left = recording ? recording.punchAt - engine.now : 0
+    // Without a count-in, nothing shows until recording starts at the playhead.
+    badge.hidden = !recording || (left > 0 && !recording.countIn)
+    if (badge.hidden) return
     const beat = secondsPerBeat(state.data.tempo, state.data.timeSignature[1])
     badge.classList.toggle('counting', left > 0)
     const round = recording.loop && Math.floor(-left / (recording.loop.end - recording.loop.start)) + 1

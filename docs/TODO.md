@@ -2,18 +2,16 @@
 
 Ideas and known gaps, not yet planned. ⚠️ marks bugs or gaps in what already exists.
 
-Suggested next: the level meter, the empty-project hint and the shortcuts overlay.
+Suggested next: the level meter and the empty-project hint.
 
 ## Code
 
-- **Video export decodes each piece's recording from its start:** a piece 40 minutes into a take decodes those 40 minutes first. Seeking (`-ss` before the input) would help little, because Chrome's camera files have no index to seek with, and it's easy to get the timing wrong; worth it only if long, heavily edited takes export too slowly.
+Nothing left; see Done.
 
 ## Behaviour
 
 - **Click during playback,** not only while recording, and a count-in before playback.
 - **Undo history** is lost when the page reloads.
-- **Delete track (×)** acts at once, without asking (undo works, but it's easy to hit).
-- **Hidden shortcuts:** zoom, loop and undo now only work by gesture or key. Add a "?" overlay listing them, a zoom-to-fit key and Cmd+A to select all.
 - **Problems are hard to see:** "video sync estimated" and conversion errors only show in a tooltip or on the timeline.
 - **Layout jump:** the device warnings appear a moment after loading and push the page down.
 - **Export:** can't be cancelled, and can't export only a range (such as the loop).
@@ -66,3 +64,6 @@ Suggested next: the level meter, the empty-project hint and the shortcuts overla
     - Adding tracks quickly gives each its own grid position.
     - Renaming a project doesn't run the clean-up.
     - The export file list shows its errors.
+- **Ask before deleting a track** (D41), with a setting to turn it off.
+- **Shortcuts list** on ? (D42), **Z** to zoom to fit, **⌘A** to select everything.
+- **No count over the camera without a count-in** (D40).

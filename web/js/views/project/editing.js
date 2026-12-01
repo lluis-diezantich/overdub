@@ -85,6 +85,7 @@ export function editing(ctx) {
   }
 
   function deleteTrack(track) {
+    if (state.data.askBeforeDelete && !confirm(`Delete the track "${track.name}"? Undo brings it back.`)) return
     edit((d) => (d.tracks = d.tracks.filter((t) => t.id !== track.id)))
     ctx.deselect(track.id)
   }

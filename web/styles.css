@@ -868,3 +868,58 @@ details.more summary {
   outline: 3px solid var(--accent);
   outline-offset: -3px;
 }
+
+dialog.shortcuts {
+  width: min(820px, 92vw);
+  padding: 20px 24px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.5);
+}
+
+dialog.shortcuts::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+dialog.shortcuts h2 {
+  margin: 0 0 12px;
+  font-size: 1.1rem;
+}
+
+.shortcut-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px 28px;
+  margin-bottom: 16px;
+}
+
+.shortcut-groups h3 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.shortcut-groups dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.shortcut-groups dt {
+  font-weight: 600;
+}
+
+.shortcut-groups dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+button.help {
+  font-weight: 700;
+}

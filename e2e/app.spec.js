@@ -361,18 +361,19 @@ test('a tile only keeps the videos it shows or is about to show', async ({ page,
   await page.keyboard.press(' ')
 })
 
-test('recording counts down through the pre-roll, then shows REC', async ({ page, request }) => {
+test('recording shows nothing through the pre-roll without a count-in, then REC', async ({ page, request }) => {
   const projectId = await projectWithTakes(request, 1)
   const { clips } = server(request, projectId)
   const { x, ruler } = await openTimeline(page, projectId)
   const badge = page.locator('.rec-badge')
   await expect(badge).toBeHidden()
 
-  // From 4 s with the default one-bar pre-roll (2.4 s at 100 BPM): playback starts at 1.6 s, and the
-  // badge counts the beats left until recording starts at 4 s.
+  // From 4 s with the default one-bar pre-roll (2.4 s at 100 BPM): playback starts at 1.6 s, and
+  // recording at 4 s; with the count-in off there's no count before it.
   await page.mouse.click(x(4), ruler)
   await page.keyboard.press('r')
-  await expect(badge).toHaveText(/^[1-4]$/)
+  await page.waitForTimeout(800)
+  await expect(badge).toBeHidden()
   await expect(badge).toHaveText(/^● REC 0:0\d$/, { timeout: 5000 })
   await page.waitForTimeout(1500)
   const finished = page.waitForResponse((r) => r.url().endsWith('/finish'))
@@ -481,6 +482,7 @@ test('a deleted track is no longer selected, and Enter presses a focused button'
   page.on('pageerror', (e) => errors.push(e.message))
   await openTimeline(page, projectId)
   const heads = page.locator('.heads .track')
+  page.on('dialog', (d) => d.accept())
   await heads.first().click()
   await saving(page, () => heads.first().getByTitle('Delete track').click())
   await expect(heads).toHaveCount(1)
@@ -493,4 +495,52 @@ test('a deleted track is no longer selected, and Enter presses a focused button'
   await mute.focus()
   await saving(page, () => page.keyboard.press('Enter'))
   await expect(mute).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('with the count-in on, the camera counts the beats until recording starts', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 1)
+  const { x, ruler } = await openTimeline(page, projectId)
+  await saving(page, () => page.getByLabel('Count-in off').click())
+  const badge = page.locator('.rec-badge')
+  await page.mouse.click(x(4), ruler)
+  await page.keyboard.press('r')
+  // A bar of count-in and a bar of pre-roll: eight beats.
+  await expect(badge).toHaveText(/^[1-8]$/)
+  await expect(badge).toHaveText(/^● REC/, { timeout: 8000 })
+  const finished = page.waitForResponse((r) => r.url().endsWith('/finish'))
+  await page.keyboard.press(' ')
+  await finished
+})
+
+test('shortcuts: ? lists them, Z fits the project, ⌘A selects everything', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 2)
+  await openTimeline(page, projectId)
+  await page.keyboard.press('?')
+  const dialog = page.locator('dialog.shortcuts')
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('Zoom to fit')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await page.getByLabel('Shortcuts').click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('?')
+  await expect(dialog).toBeHidden()
+
+  await page.keyboard.press('ControlOrMeta+a')
+  await expect(page.locator('.heads .track.selected')).toHaveCount(2)
+  await page.keyboard.press('z')
+})
+
+test('deleting a track asks first, unless turned off in Settings', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 2)
+  await openTimeline(page, projectId)
+  const heads = page.locator('.heads .track')
+  page.once('dialog', (d) => d.dismiss())
+  await heads.first().getByTitle('Delete track').click()
+  await expect(heads).toHaveCount(2)
+
+  await page.getByLabel('Settings').click()
+  await saving(page, () => page.getByLabel('Ask before deleting a track').uncheck())
+  await saving(page, () => heads.first().getByTitle('Delete track').click())
+  await expect(heads).toHaveCount(1)
 })

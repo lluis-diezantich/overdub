@@ -11,6 +11,7 @@ import { TimelineView } from '../timeline-view.js'
 import { VideoGrid } from '../video-grid.js'
 import { editing } from './project/editing.js'
 import { recordingPanel } from './project/recording.js'
+import { toggleShortcuts } from '../shortcuts.js'
 import { titleBar } from './project/title-bar.js'
 import { trackList } from './project/track-list.js'
 
@@ -108,6 +109,15 @@ export async function projectView(root, projectId) {
     }
     // Redrawing the track heads would take the focus from the control that was clicked.
     if ([ctx.selectedTrack, ...ctx.selectedTracks].join() !== before) tracks.render()
+  }
+
+  function selectAll() {
+    if (!state.data.tracks.length) return
+    ctx.selectedTracks = new Set(state.data.tracks.map((t) => t.id))
+    ctx.selectedTrack ??= state.data.tracks[0].id
+    timeline.pickAll()
+    tracks.render()
+    wake()
   }
 
   function deselect(trackId) {
@@ -286,11 +296,20 @@ export async function projectView(root, projectId) {
   }
 
   function onKey(e) {
+    // With the shortcuts list open, keys only close it.
+    if (e.target.closest('dialog')) {
+      if (e.key === '?') toggleShortcuts()
+      return
+    }
     // Typing in a field keeps its own undo.
     if (e.target.closest('input, textarea')) return
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault()
       return step(e.shiftKey ? 'redo' : 'undo')
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault()
+      return selectAll()
     }
     if (e.target.closest('select')) return
     // Enter presses a focused button or menu item rather than going to the start.
@@ -316,6 +335,13 @@ export async function projectView(root, projectId) {
     } else if (e.key === 'Enter') {
       e.preventDefault()
       toStart()
+    } else if (e.key === 'z' && plain) {
+      e.preventDefault()
+      timeline.fit(projectLength(state.data))
+      wake()
+    } else if (e.key === '?') {
+      e.preventDefault()
+      toggleShortcuts()
     }
   }
 

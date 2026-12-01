@@ -1,6 +1,17 @@
 import { h } from './dom.js'
 import { clipEnd, hasOwnMedia } from './playback.js'
-import { dragClip, hitClip, peakBetween, rulerTicks, scrollBy, timeToX, xToTime, zoomAt } from './timeline.js'
+import {
+  dragClip,
+  hitClip,
+  MAX_PX_PER_SEC,
+  MIN_PX_PER_SEC,
+  peakBetween,
+  rulerTicks,
+  scrollBy,
+  timeToX,
+  xToTime,
+  zoomAt,
+} from './timeline.js'
 import { dragLoop, hitLoop, makeLoop } from './loop.js'
 
 export const RULER = 28
@@ -91,6 +102,20 @@ export class TimelineView {
   zoom(factor, anchorX = timeToX(this.position(), this.view)) {
     const x = Math.min(this.width, Math.max(0, anchorX))
     this.view = zoomAt(this.view, factor, x)
+  }
+
+  // Show the whole of `length` seconds.
+  fit(length) {
+    const pxPerSec = (this.width * 0.95) / Math.max(length, 1)
+    this.view = { left: 0, pxPerSec: Math.min(MAX_PX_PER_SEC, Math.max(MIN_PX_PER_SEC, pxPerSec)) }
+  }
+
+  // Select every piece of every track's take.
+  pickAll() {
+    this.picks = this.project().tracks.flatMap((track) => {
+      const take = track.takes.find((k) => k.id === track.activeTakeId)
+      return take ? take.clips.map((clip) => ({ trackId: track.id, takeId: take.id, clip })) : []
+    })
   }
 
   // Keep the playhead in sight while playing.

@@ -55,6 +55,7 @@ def test_create_list_open_rename_delete(client: Client, store: Store) -> None:
     assert project['click'] == {'enabled': True, 'volume': 0.7, 'countIn': False}
     assert project['preRollBars'] == 1
     assert project['monitor'] == {'enabled': False, 'volume': 0.8}
+    assert project['askBeforeDelete'] is True
 
     code, projects = client.json('GET', '/api/projects')
     assert code == 200
