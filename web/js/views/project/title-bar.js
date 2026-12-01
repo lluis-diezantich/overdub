@@ -37,7 +37,11 @@ export function titleBar(ctx) {
     },
   })
 
-  const exportPanel = new ExportPanel(projectId, () => state.data)
+  const exportPanel = new ExportPanel(
+    projectId,
+    () => state.data,
+    () => ctx.loop,
+  )
   exportPanel.el.hidden = true
   const exportButton = h('button.icon-button', {
     'aria-expanded': 'false',
@@ -47,6 +51,7 @@ export function titleBar(ctx) {
   // Kept across re-renders of the settings, so an export in progress keeps showing.
   const exportMenu = h('div.export-menu', exportButton, exportPanel.el)
   function showExport(open) {
+    if (open) exportPanel.refresh()
     exportPanel.el.hidden = !open
     exportButton.setAttribute('aria-expanded', String(open))
     exportButton.classList.toggle('on', open)
@@ -110,7 +115,7 @@ export function titleBar(ctx) {
         }),
         toggle(
           'countIn',
-          p.click.countIn ? 'Count-in on: one bar of clicks before recording' : 'Count-in off',
+          p.click.countIn ? 'Count-in on: one bar of clicks before recording or playing' : 'Count-in off',
           p.click.countIn,
           () => edit((d) => (d.click.countIn = !d.click.countIn)),
         ),

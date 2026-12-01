@@ -40,6 +40,7 @@ export async function projectsView(root) {
   const remove = async (p) => {
     if (!confirm(`Delete "${p.name}" and all its recordings? This can't be undone.`)) return
     await api.deleteProject(p.id)
+    localStorage.removeItem(`takestack.history.${p.id}`)
     toast(`Deleted "${p.name}"`)
     refresh()
   }

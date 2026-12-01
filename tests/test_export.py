@@ -361,3 +361,28 @@ def test_project_thumbnail_is_the_video_grid(client: Client, store: Store) -> No
     assert thumbnail(project) == path
     code, body, _ = client.request('GET', f'/api/projects/{project.id}/thumbnail')
     assert code == 200 and body[:2] == b'\xff\xd8'
+
+
+def test_exporting_only_the_loop(store: Store) -> None:
+    project = project_with(store, track(0))
+    audio = clicks([0.2, 0.7, 1.2, 1.7], 2.0)
+    audio_take(store, project, track(0)['id'], audio, {'start': 1.0, 'offset': 0.0, 'length': None})
+    params = {'format': 'audio', 'range': {'start': 1.5, 'end': 4.0}}
+    result = export_runner(store)(Job('j', 'export', project.id, 'audio-range', params))
+    out = decode(project.exports_dir / result['file'], channels=2)
+    # As long as the range; the take from 0.5 s into it, then silence after it ends at 3 s on the timeline.
+    assert out.shape == (round(2.5 * SR), 2)
+    f = FADE_SAMPLES
+    assert np.allclose(out[f : SR + SR // 2 - f, 0], audio[SR // 2 + f : 2 * SR - f])
+    assert np.all(out[round(1.5 * SR) :] == 0)
+
+    with pytest.raises(JobFailed, match='the loop is empty'):
+        export_runner(store)(
+            Job(
+                'k',
+                'export',
+                project.id,
+                'audio-range',
+                {'format': 'audio', 'range': {'start': 10.0, 'end': 12.0}},
+            )
+        )

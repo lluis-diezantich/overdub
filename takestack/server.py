@@ -219,6 +219,12 @@ class Handler(BaseHTTPRequestHandler):
             case ['api', 'projects', pid]:
                 self.server.store.delete(pid)
                 self._json(200, {'ok': True})
+            case ['api', 'projects', pid, 'export', job_id]:
+                job = self.server.jobs.get(check_id(job_id, 'job id'))
+                if job is None or job.project_id != self.server.store.project(pid).id or job.kind != 'export':
+                    raise NotFound(job_id)
+                self.server.jobs.cancel(job)
+                self._json(200, job.public())
             case _:
                 return False
         return True
@@ -328,6 +334,11 @@ class Handler(BaseHTTPRequestHandler):
             raise InvalidInput('export kind must be video or audio')
         separate = boolean(body.get('separate', False), 'separate tracks')
         params: dict[str, Any] = {'format': kind, 'separate': separate}
+        if body.get('range') is not None:
+            span = obj(body['range'], 'range')
+            start = number(span.get('start'), 'range start', 0, 6 * 3600)
+            end = number(span.get('end'), 'range end', start + 0.25, 6 * 3600)
+            params['range'] = {'start': start, 'end': end}
         labels = obj(body.get('labels', {}), 'labels')
         if labels:
             # The page draws the track-name labels, so the export doesn't depend on ffmpeg's font support.
@@ -349,9 +360,8 @@ class Handler(BaseHTTPRequestHandler):
             for track_id, png in pngs.items():
                 (folder / f'{track_id}.png').write_bytes(png)
             params['labelsDir'] = str(folder)
-        job = self.server.jobs.submit(
-            'export', project.id, f'{kind}-separate' if separate else kind, **params
-        )
+        target = kind + ('-separate' if separate else '') + ('-range' if 'range' in params else '')
+        job = self.server.jobs.submit('export', project.id, target, **params)
         return job.public()
 
     def _calibrate(self, query: Query) -> dict[str, Any]:

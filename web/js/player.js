@@ -1,6 +1,7 @@
 import { hasOwnMedia, isAudible, pieces } from './playback.js'
 import { clipWindow, fadeLength } from './edits.js'
 import { firstSegment, nextSegment, positionAt } from './loop.js'
+import { Metronome } from './metronome.js'
 
 const START_DELAY = 0.05
 const RAMP = 0.01
@@ -46,11 +47,12 @@ export class Player {
 
   // Start playing from timeline position `from` at context time `at`. `exclude` is a track being recorded:
   // it plays until `excludeFrom` (where recording starts, after a pre-roll) and is silent from there.
-  // With a `loop`, playback goes back to its start each time it reaches its end.
-  play(project, from, { at, exclude = null, excludeFrom = -Infinity, loop = null } = {}) {
+  // With a `loop`, playback goes back to its start each time it reaches its end. With `click`, the
+  // project's click plays along if it's on; `countIn` seconds of clicks come first.
+  play(project, from, { at, exclude = null, excludeFrom = -Infinity, loop = null, click = false, countIn = 0 } = {}) {
     this.stop()
     const ctx = this.engine.ctx
-    at ??= ctx.currentTime + START_DELAY
+    at ??= ctx.currentTime + START_DELAY + countIn
     const gains = new Map()
     for (const track of project.tracks) {
       if ((track.id === exclude && excludeFrom <= from) || !pieces(track).length) continue
@@ -62,6 +64,13 @@ export class Player {
     this.playing = { project, exclude, excludeFrom, loop, gains, sources: new Set(), segments: [] }
     this.addSegment(firstSegment(from, at, loop))
     this.extend()
+    if (click && (project.click.enabled || countIn)) {
+      this.playing.metronome = new Metronome(this.engine, project, (t) => at + (t - from), {
+        from: from - countIn,
+        until: project.click.enabled ? Infinity : from,
+        loop,
+      })
+    }
     // A timer rather than the page's drawing, which stops in a background tab.
     if (loop) this.playing.timer = setInterval(() => this.extend(), 250)
   }
@@ -130,6 +139,7 @@ export class Player {
     }
     setTimeout(() => gains.forEach((g) => g.disconnect()), (STOP_FADE + 0.05) * 1000)
     clearInterval(this.playing.timer)
+    this.playing.metronome?.stop()
     this.playing = null
   }
 

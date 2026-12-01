@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from .jobs import Job, JobFailed
+from .jobs import Job, JobCancelled, JobFailed, check_cancelled
 from .media import PREVIEW_FPS, SR, align_filter, camera_file, read_wav, run, write_wav
 from .store import NotFound, Project, Store, clip_end, clip_source
 
@@ -44,6 +44,23 @@ class Part:
     @property
     def length(self) -> float:
         return clip_end(self.clip, self.info['duration']) - self.start
+
+
+def within(parts: list[Part], start: float, end: float) -> list[Part]:
+    """The parts cut to the stretch from `start` to `end`, moved so that `start` is time 0."""
+    out = []
+    for p in parts:
+        s, e = max(p.start, start), min(p.start + p.length, end)
+        if e - s < 0.01:
+            continue
+        clip = {
+            **p.clip,
+            'start': round(s - start, 6),
+            'offset': round(p.clip['offset'] + (s - p.start), 6),
+            'length': round(e - s, 6),
+        }
+        out.append(Part(p.track_id, p.name, p.volume, p.grid_slot, p.folder, p.info, clip))
+    return out
 
 
 def audible(track: dict[str, Any], tracks: list[dict[str, Any]]) -> bool:
@@ -222,6 +239,10 @@ def run_with_progress(cmd: list[str], length: float, job: Job, done: float, todo
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errors, text=True)
         assert proc.stdout is not None
         for line in proc.stdout:
+            if job.cancelled:
+                proc.kill()
+                proc.wait()
+                raise JobCancelled
             if line.startswith('out_time_us=') and line.strip() != 'out_time_us=N/A' and length > 0:
                 seconds = int(line.split('=', 1)[1]) / 1e6
                 job.report(done + todo * min(1.0, seconds / length))
@@ -270,9 +291,14 @@ def export_runner(store: Store):
 
 def run_export(project: Project, job: Job, labels_dir: Path | None) -> dict[str, Any]:
     parts = plan(project)
+    span = job.params.get('range')
+    if span:
+        parts = within(parts, span['start'], span['end'])
     if not parts:
-        raise JobFailed('there is nothing to export: every track is empty or muted')
-    audio = mix(parts)
+        where = 'the loop is empty' if span else 'every track is empty or muted'
+        raise JobFailed(f'there is nothing to export: {where}')
+    audio = mix(parts, length=span['end'] - span['start'] if span else None)
+    check_cancelled(job)
     peak = float(np.abs(audio).max()) if len(audio) else 0.0
     length = len(audio) / SR
     job.report(0.1)
@@ -327,6 +353,7 @@ def export_tracks(
     files = []
     taken: set[str] = set()
     for i, tile in enumerate(tiles):
+        check_cancelled(job)
         own = [p for p in parts if p.track_id == tile.track_id]
         name = unique(file_name(project_name, 'mp4', now, own[0].name), taken)
         tmp = project.exports_dir / f'.{name}.tmp.mp4'
@@ -354,6 +381,7 @@ def export_audio_tracks(project: Project, job: Job, parts: list[Part], length: f
     taken: set[str] = set()
     clipped = False
     for i, track_id in enumerate(track_ids):
+        check_cancelled(job)
         own = [p for p in parts if p.track_id == track_id]
         audio = mix(own, length=length)
         clipped = clipped or bool(len(audio) and np.abs(audio).max() > 1.0)

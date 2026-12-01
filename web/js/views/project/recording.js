@@ -160,7 +160,7 @@ export function recordingPanel(ctx) {
         const before = state.snapshot()
         const res = await api.finishTake(projectId, takeId)
         state.set(res.project)
-        if (res.take.status !== 'error') state.history.record(before)
+        if (res.take.status !== 'error') state.record(before)
         return res
       })
       if (res.take.status === 'error') toast(`The take could not be used: ${res.take.error}`, 'error')

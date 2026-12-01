@@ -924,6 +924,10 @@ details.more summary {
   padding: 8px 10px;
 }
 
+.export [hidden] {
+  display: none;
+}
+
 .export .export-options label {
   flex-direction: row;
   align-items: center;
@@ -1056,4 +1060,23 @@ dialog.shortcuts h2 {
 
 button.help {
   font-weight: 700;
+}
+
+.track-alert {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.track-alert .icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.track-alert.warn {
+  color: var(--warn);
+}
+
+.track-alert.error {
+  color: var(--rec);
 }

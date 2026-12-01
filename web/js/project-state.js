@@ -49,6 +49,38 @@ export class ProjectState {
     this.onChange = onChange
     this.queue = Promise.resolve()
     this.history = new History()
+    this.restoreHistory()
+  }
+
+  // Undo history is kept in the browser, so it survives a reload. It only fits the project as it was
+  // when stored: if the project has changed since (another window), it's dropped.
+  get historyKey() {
+    return `takestack.history.${this.data.id}`
+  }
+
+  restoreHistory() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(this.historyKey))
+      if (stored?.revision === this.data.revision) {
+        this.history.past = stored.past
+        this.history.future = stored.future
+      }
+    } catch {
+      // Nothing usable stored.
+    }
+  }
+
+  keepHistory() {
+    const { past, future } = this.history
+    for (let keep = past.length; ; keep = Math.floor(keep / 2)) {
+      try {
+        const value = { revision: this.data.revision, past: past.slice(past.length - keep), future }
+        return localStorage.setItem(this.historyKey, JSON.stringify(value))
+      } catch {
+        // Too big for the browser's storage: keep fewer steps.
+        if (keep === 0) return
+      }
+    }
   }
 
   // The editable project without its revision: what undo and redo go back and forth between.
@@ -59,6 +91,7 @@ export class ProjectState {
 
   set(project) {
     this.data = project
+    this.keepHistory()
     this.onChange(project)
   }
 
@@ -76,8 +109,14 @@ export class ProjectState {
       const { revision: _, ...after } = body
       if (JSON.stringify(after) === JSON.stringify(before)) return
       await this.save(body)
-      if (record) this.history.record(before)
+      if (record) this.record(before)
     })
+  }
+
+  // An undo step for going back to `before`.
+  record(before) {
+    this.history.record(before)
+    this.keepHistory()
   }
 
   // Add a track, worked out in the save queue so quick adds don't pick the same grid position. Resolves
@@ -102,6 +141,7 @@ export class ProjectState {
         await this.save({ ...snapshot, revision: this.data.revision })
       } catch (e) {
         if (e.cause?.status !== 409) this.history.restore(direction, snapshot)
+        this.keepHistory()
         throw e
       }
       return true
@@ -116,6 +156,7 @@ export class ProjectState {
         this.set(e.data.project)
         // The steps recorded so far would undo the other window's changes too.
         this.history.clear()
+        this.keepHistory()
         throw new Error('The project was changed in another window, so it was reloaded.', { cause: e })
       }
       throw e

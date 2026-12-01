@@ -8,6 +8,8 @@ import { dropTake, versions } from '../../takes.js'
 import { COLORS } from '../../timeline-view.js'
 
 const IMPORT_TYPES = /\.(mp3|wav|m4a|flac)$/i
+export const ESTIMATED =
+  "Video sync estimated: the camera's sound didn't match the microphone, so the picture may be a little off. Check it while playing, or record again."
 
 // The state of a track's take, whose pieces can come from several recordings: shown as the track's
 // tooltip (the timeline shows converting and problems on the pieces themselves).
@@ -16,11 +18,15 @@ export function trackStatus(track) {
   if (!take) return { state: 'empty', text: 'Empty' }
   const sources = [...new Set(take.clips.map((c) => sourceTake(track, take, c)))].filter(Boolean)
   const broken = sources.find((k) => k.info?.status === 'error')
-  if (broken) return { state: 'error', text: `Problem: ${broken.info.error}` }
+  if (broken) return { state: 'error', text: `Problem: ${broken.info.error}`, note: `Problem: ${broken.info.error}` }
   if (sources.some((k) => k.info?.status !== 'ready')) return { state: 'converting', text: 'Converting…' }
   const length = pieces(track).reduce((sum, p) => sum + clipLength(p.clip, p.duration), 0)
   const estimated = sources.some((k) => k.info.videoSync === 'estimated')
-  return { state: 'ready', text: `${formatTime(length)} recorded${estimated ? ', video sync estimated' : ''}` }
+  return {
+    state: 'ready',
+    text: `${formatTime(length)} recorded${estimated ? ', video sync estimated' : ''}`,
+    ...(estimated && { note: ESTIMATED }),
+  }
 }
 
 // The track heads next to the timeline (name, mute, solo, volume, delete), with a strip under the last
@@ -79,7 +85,7 @@ export function trackList(ctx, { deleteTrack }) {
         const takeId = await state.run(async () => {
           const res = await api.importAudio(projectId, track.id, file)
           state.set(res.project)
-          state.history.record(before)
+          state.record(before)
           return res.takeId
         })
         ctx.select(track.id, 'only')
@@ -130,6 +136,13 @@ export function trackList(ctx, { deleteTrack }) {
             }),
             versionPicker(track, update),
           ),
+          status.note
+            ? h(
+                `span.track-alert.${status.state === 'error' ? 'error' : 'warn'}`,
+                { title: status.note, role: 'img', 'aria-label': status.note },
+                icon('warning'),
+              )
+            : null,
           h(
             'div.ms',
             h(

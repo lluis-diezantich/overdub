@@ -10,10 +10,7 @@ Nothing left; see Done.
 
 ## Behaviour
 
-- **Click during playback,** not only while recording, and a count-in before playback.
-- **Undo history** is lost when the page reloads.
-- **Problems are hard to see:** "video sync estimated" and conversion errors only show in a tooltip or on the timeline.
-- **Export:** can't be cancelled, and can't export only a range (such as the loop).
+Nothing left; see Done.
 
 ## Visual UI
 
@@ -67,3 +64,7 @@ Nothing left; see Done.
 - **Start page** (D44): project cards with a picture of the video grid, details, and Rename, Duplicate, Delete.
 - **Empty projects aren't kept** (D45): leaving or closing a project with nothing recorded deletes it.
 - **Device warnings** (D46): a small icon on the camera preview, with the details on hover; nothing pushes the page down any more.
+- **Click during playback and a count-in before it** (D47).
+- **Undo survives a reload** (D48); unused takes are kept a week instead of going on the next open.
+- **Take problems show on the track** and as a notice when they happen (D49).
+- **Export can be cancelled, or cover only the loop** (D50).

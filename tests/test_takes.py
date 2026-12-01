@@ -222,7 +222,7 @@ def test_import_rejects_other_files(client: Client, project: dict[str, Any]) -> 
     assert code == 415
 
 
-def test_deleted_take_can_be_restored_until_the_project_is_reopened(
+def test_deleted_take_can_be_restored_for_a_week(
     client: Client, project: dict[str, Any], store: Store
 ) -> None:
     project, tid = new_take(client, project)
@@ -243,13 +243,28 @@ def test_deleted_take_can_be_restored_until_the_project_is_reopened(
     code, project = client.json('PUT', f'/api/projects/{pid}', restored)
     assert code == 200
 
-    # Delete again, then reopen: now the files go.
+    # Delete again and reopen: the files stay a week, so undo still works after a reload.
     again = editable(project)
     again['tracks'][0]['takes'] = []
     again['tracks'][0]['activeTakeId'] = None
-    client.json('PUT', f'/api/projects/{pid}', again)
-    code, _ = client.json('POST', f'/api/projects/{pid}/open')
+    _, project = client.json('PUT', f'/api/projects/{pid}', again)
+    assert client.json('POST', f'/api/projects/{pid}/open')[0] == 200
+    assert take_dir.is_dir()
+    restored = editable(project)
+    restored['tracks'][0]['takes'].append(kept)
+    restored['tracks'][0]['activeTakeId'] = tid
+    code, project = client.json('PUT', f'/api/projects/{pid}', restored)
     assert code == 200
+    # Used again, it's no longer marked to go.
+    client.json('POST', f'/api/projects/{pid}/open')
+    assert 'unusedSince' not in store.project(pid).take(tid)
+
+    # Unused for over a week: gone when the project is opened.
+    again['revision'] = project['revision']
+    client.json('PUT', f'/api/projects/{pid}', again)
+    client.json('POST', f'/api/projects/{pid}/open')
+    store.update_take(pid, tid, unusedSince=(datetime.now(UTC) - timedelta(days=8)).isoformat())
+    client.json('POST', f'/api/projects/{pid}/open')
     assert not take_dir.exists()
 
 
@@ -272,6 +287,12 @@ def test_clean_up_keeps_used_and_in_progress_takes(store: Store) -> None:
     data['tracks'][0]['takes'] = [k for k in data['tracks'][0]['takes'] if k['id'] == used]
     project.write(data)
 
+    # The first time they're found unused they're only marked; a week later they go.
+    assert store.clean_up(pid) == []
+    week_ago = (datetime.now(UTC) - timedelta(days=8)).isoformat()
+    for take_id in (abandoned, gone):
+        assert project.take(take_id)['unusedSince']
+        store.update_take(pid, take_id, unusedSince=week_ago)
     assert sorted(store.clean_up(pid)) == sorted([abandoned, gone])
     assert set(project.take_ids()) == {used, uploading}
     assert [f.name for f in project.imports_dir.iterdir()] == [f'{used}.mp3']

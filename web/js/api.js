@@ -48,6 +48,7 @@ export const api = {
     }),
   export: (id, body) => call('POST', `${p(id)}/export`, body),
   exportJob: (id, jobId) => call('GET', `${p(id)}/export/${jobId}`),
+  cancelExport: (id, jobId) => call('DELETE', `${p(id)}/export/${jobId}`),
   exports: (id) => call('GET', `${p(id)}/exports`),
   importAudio: (id, trackId, file) =>
     call('POST', `${p(id)}/import?name=${encodeURIComponent(file.name)}&trackId=${trackId}`, file, {

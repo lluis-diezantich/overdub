@@ -186,3 +186,19 @@ A project with nothing recorded or imported is deleted when it's left: leaving i
 
 Device problems (a microphone or output that may be wrong or isn't supported, no calibration, a blocked camera) no longer show as full-width bars under the video: a small warning icon in the camera preview's top-right corner shows the details on hover or keyboard focus, staying open while the pointer moves onto them so links can be used. It's red when recording is blocked (the Record button's tooltip then says why) and amber otherwise, and hidden when there's nothing to say. Since nothing appears above the timeline after loading, the page no longer jumps down.
 
+## D47 — The click and count-in during playback (2026-12-01, accepted)
+
+The click plays during playback too, not only while recording, and follows the loop. With the count-in on, pressing Play gives a bar of clicks first while the playhead waits; restarting after an edit, a seek or a loop change doesn't count in again. Turning the click on or off, or changing its volume, while playing is heard at once. During a recording the recorder's own click plays, not the player's.
+
+## D48 — Undo survives a reload; unused takes are kept a week (2026-12-01, accepted, replaces D6)
+
+The undo and redo steps are kept in the browser's local storage per project, with the project's revision; on opening, they're used only if the revision still matches, so changes made elsewhere drop them. If they don't fit, the oldest steps go. So that undoing a deleted take still works after a reload, the clean-up on opening no longer deletes unused takes at once: the first time one is found unused it's marked (`unusedSince` in its take.json), and its files go once it has been unused for 7 days; a take used again loses the mark.
+
+## D49 — Take problems are shown on the track and said when they happen (2026-12-01, accepted)
+
+A track whose take couldn't be converted, or whose video sync could only be estimated, shows a warning icon in its head (red for a problem, amber for estimated sync) with the details on hover. When a take finishes converting with one of these, a notice says so straight away.
+
+## D50 — Export can be cancelled, and can cover only the loop (2026-12-01, accepted)
+
+While an export runs, Cancel stops it (`DELETE /api/projects/<id>/export/<job>`): a job waiting its turn is dropped, a running one stops at its next check, which kills ffmpeg if it's making the video; nothing is left behind. With a loop, the export panel offers "Loop only": every piece is cut to the loop and the file starts at the loop's start and is as long as the loop (`range` in the export request).
+

@@ -22,6 +22,8 @@ MAX_SECONDS = 6 * 3600
 ID_RE = re.compile(r'[0-9a-f]{12}')
 # Takes still uploading or converting are only cleaned up once this old (e.g. abandoned uploads).
 STALE_AFTER = timedelta(days=1)
+# Takes nothing uses any more are deleted this long after it was first noticed.
+KEEP_UNUSED = timedelta(days=7)
 
 # Bars played before the playhead when recording, so the musician comes in in time.
 DEFAULT_PRE_ROLL = 1
@@ -661,21 +663,33 @@ class Store:
             return info
 
     def clean_up(self, project_id: str) -> list[str]:
-        """Delete files of takes the project no longer uses. Returns the removed take ids."""
+        """Delete files of takes the project hasn't used for KEEP_UNUSED; the first time a take is found
+        unused it's only marked. Returns the removed take ids."""
         with self.lock:
             project = self.project(project_id)
             data = project.read()
             used = {k['id'] for t in data['tracks'] for k in t['takes']}
             removed = []
             for take_id in project.take_ids():
-                if take_id in used:
-                    continue
                 try:
                     info = project.take(take_id)
                 except NotFound:
-                    info = {}
-                if info.get('status') in ('recording', 'processing') and not _stale(info):
+                    info = None
+                if take_id in used:
+                    # Used again (an undo after a reload brought it back).
+                    if info and info.pop('unusedSince', None):
+                        project.write_take(info)
                     continue
+                if info is not None:
+                    if info.get('status') in ('recording', 'processing') and not _stale(info):
+                        continue
+                    # Kept for a while, so undo still works after the page is reloaded.
+                    since = info.get('unusedSince')
+                    if since is None:
+                        project.write_take({**info, 'unusedSince': now()})
+                        continue
+                    if datetime.now(UTC) - datetime.fromisoformat(since) < KEEP_UNUSED:
+                        continue
                 shutil.rmtree(project.take_dir(take_id))
                 removed.append(take_id)
             if project.imports_dir.is_dir():

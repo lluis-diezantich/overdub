@@ -12,7 +12,7 @@ from .store import new_id
 
 log = logging.getLogger(__name__)
 
-State = Literal['queued', 'working', 'done', 'error']
+State = Literal['queued', 'working', 'done', 'error', 'cancelled']
 
 
 @dataclass
@@ -28,6 +28,8 @@ class Job:
     result: Any = None
     started: float | None = None
     finished: float | None = None
+    # Asked to stop; the runner checks it between steps and raises JobCancelled.
+    cancelled: bool = False
 
     def report(self, progress: float) -> None:
         self.progress = min(1.0, max(self.progress, progress))
@@ -48,6 +50,15 @@ class JobFailed(Exception):
     """A failure with a message meant for the user."""
 
 
+class JobCancelled(Exception):
+    """The job was stopped on request."""
+
+
+def check_cancelled(job: Job) -> None:
+    if job.cancelled:
+        raise JobCancelled
+
+
 Runner = Callable[[Job], Any]
 
 
@@ -65,10 +76,8 @@ class Jobs:
             raise ValueError(f'unknown job kind {kind}')
         with self._lock:
             for job in self._jobs.values():
-                if (job.kind, job.project_id, job.target) == (kind, project_id, target) and job.state in (
-                    'queued',
-                    'working',
-                ):
+                same = (job.kind, job.project_id, job.target) == (kind, project_id, target)
+                if same and job.state in ('queued', 'working') and not job.cancelled:
                     return job
             job = Job(new_id(), kind, project_id, target, params)
             self._jobs[job.id] = job
@@ -77,6 +86,12 @@ class Jobs:
 
     def get(self, job_id: str) -> Job | None:
         return self._jobs.get(job_id)
+
+    def cancel(self, job: Job) -> None:
+        """Stop a job: at once if it hasn't started, otherwise at its next check."""
+        job.cancelled = True
+        if job.state == 'queued':
+            job.state = 'cancelled'
 
     def start(self) -> threading.Thread:
         thread = threading.Thread(target=self._loop, name='jobs', daemon=True)
@@ -88,6 +103,8 @@ class Jobs:
             job = self._queue.get(timeout=timeout)
         except queue.Empty:
             return None
+        if job.cancelled:
+            return job
         job.state = 'working'
         job.started = time.time()
         log.info('▶ %s %s', job.kind, job.target)
@@ -96,6 +113,9 @@ class Jobs:
             job.progress = 1.0
             job.state = 'done'
             log.info('✔ %s %s (%.1f s)', job.kind, job.target, time.time() - job.started)
+        except JobCancelled:
+            job.state = 'cancelled'
+            log.info('■ %s %s cancelled', job.kind, job.target)
         except JobFailed as e:
             job.state = 'error'
             job.error = str(e)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from takestack.jobs import Job, JobFailed, Jobs
+from takestack.jobs import Job, JobFailed, Jobs, check_cancelled
 
 
 def test_jobs_run_in_order_and_report_progress() -> None:
@@ -52,3 +52,22 @@ def test_progress_never_goes_backwards() -> None:
     job.report(0.2)
     job.report(7)
     assert job.progress == 1.0
+
+
+def test_a_job_can_be_cancelled_before_or_while_it_runs() -> None:
+    def runner(job: Job) -> None:
+        job.cancelled = True  # as if asked while working
+        check_cancelled(job)
+
+    jobs = Jobs({'export': runner, 'other': lambda job: None})
+    waiting = jobs.submit('other', 'p', 't')
+    jobs.cancel(waiting)
+    assert waiting.state == 'cancelled'
+    assert jobs.run_next(timeout=1) is waiting and waiting.state == 'cancelled'
+    # A cancelled job doesn't stop the same one being asked for again.
+    assert jobs.submit('other', 'p', 't') is not waiting
+
+    working = jobs.submit('export', 'p', 'video')
+    jobs.run_next(timeout=1)
+    jobs.run_next(timeout=1)
+    assert working.state == 'cancelled' and working.error is None

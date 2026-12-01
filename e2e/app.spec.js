@@ -636,3 +636,72 @@ test('device notes sit behind a small icon on the camera', async ({ page, reques
   await notes.getByRole('link', { name: 'Calibrate' }).click()
   await expect(page).toHaveURL(/#\/calibrate/)
 })
+
+test('undo still works after a reload', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 1)
+  await openTimeline(page, projectId)
+  const name = page.getByLabel('Track name')
+  await name.fill('Bass')
+  await saving(page, () => name.press('Enter'))
+  await page.locator('.timeline').click({ position: { x: 5, y: 5 } })
+  await page.reload()
+  await expect(page.getByLabel('Track name')).toHaveValue('Bass')
+  await page.locator('.lanes canvas').click({ position: { x: 600, y: 10 } })
+  await saving(page, () => page.keyboard.press('ControlOrMeta+z'))
+  await expect(page.getByLabel('Track name')).toHaveValue('Part 1')
+})
+
+test('the click plays during playback, after a count-in when it is on', async ({ page, request }) => {
+  // Count the clicks the page schedules.
+  await page.addInitScript(() => {
+    window.clicks = 0
+    const start = OscillatorNode.prototype.start
+    OscillatorNode.prototype.start = function (...args) {
+      window.clicks++
+      return start.apply(this, args)
+    }
+  })
+  const projectId = await projectWithTakes(request, 1)
+  await openTimeline(page, projectId)
+  await saving(page, () => page.getByLabel('Count-in off').click())
+  await page.keyboard.press(' ')
+  // A bar of count-in at 100 BPM is 2.4 s: the playhead waits at the start meanwhile.
+  await page.waitForTimeout(1200)
+  await expect(page.locator('.clock')).toHaveText('0:00')
+  expect(await page.evaluate(() => window.clicks)).toBeGreaterThan(1)
+  await page.waitForTimeout(2500)
+  await expect(page.locator('.clock')).not.toHaveText('0:00')
+  const during = await page.evaluate(() => window.clicks)
+  await page.waitForTimeout(1000)
+  // Clicks go on while playing, as the click is on.
+  expect(await page.evaluate(() => window.clicks)).toBeGreaterThan(during)
+  await page.keyboard.press(' ')
+})
+
+test('export only the loop, and cancel an export', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 2)
+  const { x, ruler } = await openTimeline(page, projectId)
+  await page.getByLabel('Export', { exact: true }).click()
+  await expect(page.getByText(/Loop only/)).toBeHidden()
+  await page.getByLabel('Export', { exact: true }).click()
+
+  await drag(page, x(1), x(3), ruler)
+  await page.getByLabel('Export', { exact: true }).click()
+  await page.getByText(/Loop only/).click()
+  await page.getByRole('button', { name: 'Export audio' }).click()
+  await expect(page.locator('.export-status')).toContainText('Done', { timeout: 20000 })
+
+  await page.getByRole('button', { name: 'Export video' }).click()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.locator('.export-status')).toHaveText('Export cancelled.', { timeout: 20000 })
+})
+
+test('a take that could not be used is shown on its track and said at once', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 1)
+  await openTimeline(page, projectId)
+  await page
+    .locator('.track-sleeve input[type=file]')
+    .setInputFiles({ name: 'Broken.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('not really audio') })
+  await expect(page.locator('.toast.error')).toContainText('"Broken": the take could not be used', { timeout: 20000 })
+  await expect(page.locator('.heads .track').last().locator('.track-alert.error')).toBeVisible()
+})

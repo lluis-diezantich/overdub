@@ -3,7 +3,7 @@ import { h, toast } from '../dom.js'
 import { browserFamily, ONLY_IN_CHROME, RECORDING_BROWSER } from '../calibration.js'
 import { Engine } from '../engine.js'
 import { setIcon } from '../icons.js'
-import { formatTime, position as barBeat } from '../music.js'
+import { barLength, formatTime, position as barBeat } from '../music.js'
 import { heardKey, pieces, projectLength } from '../playback.js'
 import { Player } from '../player.js'
 import { ProjectState } from '../project-state.js'
@@ -13,7 +13,7 @@ import { editing } from './project/editing.js'
 import { recordingPanel } from './project/recording.js'
 import { toggleShortcuts } from '../shortcuts.js'
 import { titleBar } from './project/title-bar.js'
-import { trackList } from './project/track-list.js'
+import { ESTIMATED, trackList } from './project/track-list.js'
 
 // The project page. The parts (title bar, track list, editing, recording) share one context, `ctx`:
 // the project, the player and timeline, and what's selected, looped and being recorded.
@@ -141,7 +141,7 @@ export async function projectView(root, projectId) {
   // --- transport
 
   function playOptions() {
-    return { loop: ctx.loop?.active ? ctx.loop : null }
+    return { loop: ctx.loop?.active ? ctx.loop : null, click: true }
   }
 
   async function togglePlay() {
@@ -154,7 +154,9 @@ export async function projectView(root, projectId) {
       const { loop } = ctx
       if (loop?.active && (player.position < loop.start || player.position >= loop.end)) player.seek(loop.start)
       else if (player.position >= projectLength(state.data)) player.seek(0)
-      player.play(state.data, player.position, playOptions())
+      // The count-in comes before playback too, but not when it restarts after a change.
+      const countIn = state.data.click.countIn ? barLength(state.data) : 0
+      player.play(state.data, player.position, { ...playOptions(), countIn })
     }
     setIcon(playButton, player.isPlaying ? 'pause' : 'play', player.isPlaying ? 'Pause (Space)' : 'Play (Space)')
     wake()
@@ -260,7 +262,8 @@ export async function projectView(root, projectId) {
     const ids = new Set(state.data.tracks.map((t) => t.id))
     for (const id of [...ctx.selectedTracks]) if (!ids.has(id)) deselect(id)
     if (ctx.selectedTrack && !ids.has(ctx.selectedTrack)) ctx.selectedTrack = null
-    const key = heardKey(state.data)
+    // Turning the click on or off, or its volume, is heard at once too.
+    const key = heardKey(state.data) + JSON.stringify([state.data.click.enabled, state.data.click.volume])
     if (player.isPlaying && !ctx.recording && key !== heard) {
       player.restart(state.data, playOptions())
     }
@@ -288,7 +291,14 @@ export async function projectView(root, projectId) {
       try {
         const info = await api.take(projectId, takeId)
         state.setTakeInfo(takeId, info)
-        if (info.status === 'ready' || info.status === 'error') return watching.delete(takeId)
+        if (info.status === 'ready' || info.status === 'error') {
+          // Say so when a take turns out to have a problem, rather than only on its track.
+          const track = state.data.tracks.find((t) => t.takes.some((k) => k.id === takeId))
+          const name = track ? `"${track.name}": ` : ''
+          if (info.status === 'error') toast(`${name}the take could not be used: ${info.error}`, 'error')
+          else if (info.videoSync === 'estimated') toast(`${name}${ESTIMATED}`, 'error')
+          return watching.delete(takeId)
+        }
       } catch {
         return watching.delete(takeId)
       }
@@ -403,6 +413,7 @@ export async function projectView(root, projectId) {
     recorder.dispose()
     engine.close()
     await state.run(async () => {})
-    if (isEmpty()) await api.discardProject(projectId).catch(() => {})
+    if (isEmpty() && (await api.discardProject(projectId).catch(() => null))?.discarded)
+      localStorage.removeItem(state.historyKey)
   }
 }
