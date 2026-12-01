@@ -2,7 +2,7 @@
 
 Ideas and known gaps, not yet planned. ⚠️ marks bugs or gaps in what already exists.
 
-Suggested next: the level meter and the empty-project hint.
+Suggested next: Focusrite support.
 
 ## Code
 
@@ -12,19 +12,18 @@ Nothing left; see Done.
 
 Nothing left; see Done.
 
-## Visual UI
-
-- **Level meter:** peak hold and a clipping warning, to set the input level.
-- **Empty project:** a hint of what to do first ("Press R to record").
-- **Ruler:** minutes:seconds alongside the bar numbers.
-
 ## Features
 
-- **Framing per tile:** choose which part of the picture stays visible when cropped; a mirror option.
-- **Export formats:** 720p or 4K, vertical 9:16 or square, other layouts such as picture-in-picture.
-- **Practice aids from tocardoida:** section markers, slower playback, a tuner.
-- **Projects:** back up or move one as a single file.
-- **Spec leftovers:** a video thumbnail strip on the timeline ("if cheap"); acceptance checks still to run on the laptop: no drift over a 5-minute take (criterion 3) and the export playing in QuickTime (criterion 6).
+- ⚠️ **Sound interfaces such as a Focusrite Scarlett:** today the app refuses them, because the device check treats any name with "USB" in it as unsupported, like Bluetooth. A USB interface has a short, steady delay, so it should be allowed. Steps:
+  1. **Allow USB interfaces** as input and output (Bluetooth stays refused).
+  2. **Pick the input and output in the app,** instead of only following the macOS Sound settings.
+  3. **Choose the input channel** (1, 2, or both mixed): the app records mono, so on a 2-input Scarlett it may only hear input 1.
+  4. **One calibration per device,** used automatically: the Scarlett's delay differs from the built-in microphone's.
+  5. **Say to use the interface's own monitoring** (no delay) rather than the app's Monitor while it's plugged in.
+
+## Checks
+
+- To run on the laptop (from the spec): no drift over a 5-minute take (criterion 3), and the export playing in QuickTime (criterion 6).
 
 ## Done
 
