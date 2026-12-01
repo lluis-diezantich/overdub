@@ -18,7 +18,21 @@ Nothing left; see Done.
 
 ## Checks
 
-- To run on the laptop (from the spec): no drift over a 5-minute take (criterion 3), and the export playing in QuickTime (criterion 6).
+To try by hand on the laptop; the browser tests use fake devices and can't hear.
+
+- **Focusrite Scarlett:**
+  1. In Calibrate, choose the Scarlett as input and output, calibrate with headphones on the Scarlett (one earcup by the mic), and save. The delay should be steady, and different from the built-in one.
+  2. In a project, choose the Scarlett in Settings: no device warning except, with Monitor on, the note about its own monitoring.
+  3. Plug the mic into input 2 and choose "2 only": the level meter moves and the take has sound.
+  4. Record over an earlier take: the new take should sit in time with it.
+  5. Unplug the Scarlett: the menus fall back to the macOS devices without errors.
+- **A take finishing converting while playing:** import an audio file of a minute or two and press Play while it says "Converting…"; when it's ready, it starts playing without pressing Stop and Play.
+- **Restarting after a change:** switch takes or split a piece while playing: no repeated sliver of sound, and stopping doesn't click.
+- **Typing and knobs while a take converts:** typing a track name or turning a knob isn't interrupted.
+- **Leaving mid-recording:** press ← Projects while recording: the take is kept and has its last second.
+- **Leaving while the camera starts:** open a project and go back at once: the camera light goes off.
+- **Monitor delay:** with wired headphones, how late hearing yourself feels.
+- **From the spec:** no drift over a 5-minute take (criterion 3), and the export playing in QuickTime (criterion 6).
 
 ## Done
 
