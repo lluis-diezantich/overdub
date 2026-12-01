@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
 import re
@@ -14,7 +16,7 @@ from typing import Any
 import numpy as np
 
 from .jobs import Job, JobFailed
-from .media import PREVIEW_FPS, SR, align_filter, camera_file, read_wav, write_wav
+from .media import PREVIEW_FPS, SR, align_filter, camera_file, read_wav, run, write_wav
 from .store import NotFound, Project, Store, clip_end, clip_source
 
 log = logging.getLogger(__name__)
@@ -365,3 +367,55 @@ def export_audio_tracks(project: Project, job: Job, parts: list[Part], length: f
         files.append({'file': name, 'url': f'/api/projects/{project.id}/exports/{name}'})
         job.report(0.1 + 0.9 * (i + 1) / len(track_ids))
     return {'files': files, 'length': round(length, 3), 'clipped': clipped}
+
+
+THUMB_WIDTH, THUMB_HEIGHT = 480, 270
+
+
+def thumbnail(project: Project) -> Path | None:
+    """A still of the project's video grid, for the projects page: one picture from each track's first
+    piece with video, laid out as in the export. It's made when those pictures change and then kept.
+    None if no track has video yet."""
+    data = project.read()
+    shots: list[tuple[Path, float]] = []
+    for track in sorted(data['tracks'], key=lambda t: t['gridSlot']):
+        take = next((k for k in track['takes'] if k['id'] == track['activeTakeId']), None)
+        for c in sorted(take['clips'] if take else [], key=lambda c: c['start']):
+            source = clip_source(c, take['id'])
+            try:
+                info = project.take(source)
+            except NotFound:
+                continue
+            video = project.take_dir(source) / 'video.mp4'
+            if info.get('status') == 'ready' and info.get('hasVideo') and video.is_file():
+                length = (clip_end(c, info.get('duration')) or c['start'] + 2.0) - c['start']
+                shots.append((video, c['offset'] + min(1.0, length / 2)))
+                break
+    if not shots:
+        return None
+    key = hashlib.sha1(json.dumps([[str(p), round(t, 3)] for p, t in shots]).encode()).hexdigest()[:12]
+    path = project.dir / f'thumbnail-{key}.jpg'
+    if path.is_file():
+        return path
+    cols, rows = grid_layout(len(shots))
+    w, h = THUMB_WIDTH // cols // 2 * 2, THUMB_HEIGHT // rows // 2 * 2
+    inputs: list[str] = []
+    filters = [f'color=c={BORDER_COLOR}:s={THUMB_WIDTH}x{THUMB_HEIGHT}:d=1[bg]']
+    last = 'bg'
+    for i, (video, t) in enumerate(shots):
+        inputs += ['-ss', f'{t:.3f}', '-i', str(video)]
+        scale = f'scale={w - 2}:{h - 2}:force_original_aspect_ratio=increase,crop={w - 2}:{h - 2},setsar=1'
+        filters.append(f'[{i}:v]trim=end_frame=1,{scale}[t{i}]')
+        filters.append(f'[{last}][t{i}]overlay=x={(i % cols) * w + 1}:y={(i // cols) * h + 1}[o{i}]')
+        last = f'o{i}'
+    tmp = path.with_name(f'.{path.name}.tmp.jpg')
+    try:
+        run(['ffmpeg', '-v', 'error', '-y', *inputs, '-filter_complex', ';'.join(filters),
+             '-map', f'[{last}]', '-frames:v', '1', '-q:v', '4', str(tmp)])  # fmt: skip
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    for old in project.dir.glob('thumbnail-*.jpg'):
+        if old != path:
+            old.unlink(missing_ok=True)
+    return path

@@ -383,13 +383,19 @@ export async function projectView(root, projectId) {
   )
   render()
   document.addEventListener('keydown', onKey)
+  // A project with nothing recorded isn't kept (the server checks). Closing the tab only marks it, so a
+  // reload, which opens it again, keeps it.
+  const isEmpty = () => !state.data.tracks.some((t) => t.takes.length)
+  const onHide = () => isEmpty() && navigator.sendBeacon(api.discardUrl(projectId, { later: true }))
+  window.addEventListener('pagehide', onHide)
   for (const track of state.data.tracks)
     for (const take of track.takes) if (take.info?.status === 'processing') watch(take.id)
   if (browserFamily(navigator.userAgent) === RECORDING_BROWSER) recorder.openDevices()
   else recorder.unavailable(ONLY_IN_CHROME)
 
-  return () => {
+  return async () => {
     document.removeEventListener('keydown', onKey)
+    window.removeEventListener('pagehide', onHide)
     bar.dispose()
     watching.clear()
     cancelAnimationFrame(frame)
@@ -397,5 +403,7 @@ export async function projectView(root, projectId) {
     grid.pause()
     recorder.dispose()
     engine.close()
+    await state.run(async () => {})
+    if (isEmpty()) await api.discardProject(projectId).catch(() => {})
   }
 }

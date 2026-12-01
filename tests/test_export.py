@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from takestack.export import export_runner, file_name, grid_layout, mix, plan
+from takestack.export import export_runner, file_name, grid_layout, mix, plan, thumbnail
 from takestack.jobs import Job, JobFailed, Jobs
 from takestack.media import SR, convert_runner, decode, read_wav, write_wav
 from takestack.store import Project, Store
@@ -344,3 +344,20 @@ def test_wav_files_of_our_own_are_mapped_not_decoded(tmp_path: Path) -> None:
     assert np.array_equal(mapped, stereo)
     # Asked for another layout, it falls back to ffmpeg.
     assert read_wav(tmp_path / 'a.wav', 1).shape == (SR,)
+
+
+def test_project_thumbnail_is_the_video_grid(client: Client, store: Store) -> None:
+    project = project_with(store, track(0), track(1))
+    assert thumbnail(project) is None
+    assert client.request('GET', f'/api/projects/{project.id}/thumbnail')[0] == 404
+    recorded_take(store, project, track(0)['id'], flash_at=1.0)
+    recorded_take(store, project, track(1)['id'], flash_at=3.0)
+    # The picture is taken 1 s into each first piece: the left one shows its flash, the right one doesn't.
+    path = thumbnail(project)
+    assert path is not None and path.is_file()
+    left, right = brightness(path, '200:220:20:20')[0], brightness(path, '200:220:260:20')[0]
+    assert left > 200 > right
+    # Kept until the pictures change.
+    assert thumbnail(project) == path
+    code, body, _ = client.request('GET', f'/api/projects/{project.id}/thumbnail')
+    assert code == 200 and body[:2] == b'\xff\xd8'

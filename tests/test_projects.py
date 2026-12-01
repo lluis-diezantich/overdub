@@ -60,7 +60,15 @@ def test_create_list_open_rename_delete(client: Client, store: Store) -> None:
     code, projects = client.json('GET', '/api/projects')
     assert code == 200
     assert projects == [
-        {'id': project['id'], 'name': 'First song', 'length': 0.0, 'updated': project['updated']}
+        {
+            'id': project['id'],
+            'name': 'First song',
+            'length': 0.0,
+            'updated': project['updated'],
+            'tracks': 0,
+            'tempo': 92,
+            'timeSignature': [4, 4],
+        }
     ]
 
     body = editable(project) | {'name': 'Renamed', 'timeSignature': [3, 4]}
@@ -163,3 +171,51 @@ def test_head_requests_get_no_body(client: Client) -> None:
     assert code == 200
     assert body == b''
     assert int(headers['Content-Length']) > 0
+
+
+def test_duplicate_a_project(client: Client, store: Store) -> None:
+    project = create(client, name='Song')
+    project, track_id = with_track(client, project)
+    code, summary = client.json('POST', f'/api/projects/{project["id"]}/duplicate')
+    assert code == 201
+    assert summary['name'] == 'Song copy' and summary['tracks'] == 1 and summary['id'] != project['id']
+    copy = client.json('GET', f'/api/projects/{summary["id"]}')[1]
+    assert [t['id'] for t in copy['tracks']] == [track_id]
+    assert copy['revision'] == 1
+    # Changing the copy leaves the original alone.
+    client.json('PUT', f'/api/projects/{copy["id"]}', editable(copy) | {'tracks': []})
+    assert len(client.json('GET', f'/api/projects/{project["id"]}')[1]['tracks']) == 1
+
+
+def test_project_list_says_how_many_tracks_and_the_tempo(client: Client) -> None:
+    create(client, name='Song', tempo=92)
+    [summary] = client.json('GET', '/api/projects')[1]
+    assert summary['tracks'] == 0 and summary['tempo'] == 92 and summary['timeSignature'] == [4, 4]
+
+
+def test_an_empty_project_is_discarded(client: Client, store: Store) -> None:
+    project = create(client, name='Nothing yet')
+    project, _ = with_track(client, project)
+    pid = project['id']
+    # Closing the tab only marks it; opening it again keeps it.
+    assert client.json('POST', f'/api/projects/{pid}/discard?later=1')[1] == {'discarded': True}
+    client.json('POST', f'/api/projects/{pid}/open')
+    assert [p['id'] for p in client.json('GET', '/api/projects')[1]] == [pid]
+    # Marked and not opened again: gone when the projects are next listed.
+    client.json('POST', f'/api/projects/{pid}/discard?later=1')
+    assert client.json('GET', '/api/projects')[1] == []
+
+    other = create(client)
+    assert client.json('POST', f'/api/projects/{other["id"]}/discard')[1] == {'discarded': True}
+    assert client.json('GET', f'/api/projects/{other["id"]}')[0] == 404
+
+
+def test_a_project_with_a_recording_is_never_discarded(client: Client, store: Store) -> None:
+    project = create(client)
+    project, track_id = with_track(client, project)
+    pid = project['id']
+    # A recording that has only just started counts.
+    store.create_take(pid, {'kind': 'recording', 'status': 'recording', 'track': track_id})
+    assert client.json('POST', f'/api/projects/{pid}/discard')[1] == {'discarded': False}
+    client.json('POST', f'/api/projects/{pid}/discard?later=1')
+    assert len(client.json('GET', '/api/projects')[1]) == 1

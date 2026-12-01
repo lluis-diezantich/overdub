@@ -23,14 +23,13 @@ Nothing left; see Done.
 - **Device warnings:** a small icon with details on hover instead of full-width bars.
 - **Track heads:** a colour dot matching the waveform; drag to reorder tracks.
 - **Ruler:** minutes:seconds alongside the bar numbers.
-- **Projects page:** a thumbnail per project, and general polish.
 
 ## Features
 
 - **Framing per tile:** choose which part of the picture stays visible when cropped; a mirror option.
 - **Export formats:** 720p or 4K, vertical 9:16 or square, other layouts such as picture-in-picture.
 - **Practice aids from tocardoida:** section markers, slower playback, a tuner.
-- **Projects:** duplicate a project; back up or move one as a single file.
+- **Projects:** back up or move one as a single file.
 - **Spec leftovers:** a video thumbnail strip on the timeline ("if cheap"); acceptance checks still to run on the laptop: no drift over a 5-minute take (criterion 3) and the export playing in QuickTime (criterion 6).
 
 ## Done
@@ -67,3 +66,5 @@ Nothing left; see Done.
 - **Shortcuts list** on ? (D42), **Z** to zoom to fit, **⌘A** to select everything.
 - **No count over the camera without a count-in** (D40).
 - **Pieces between tracks** (D43): drag up or down, ⌘C / ⌘V / ⌘D, and Copy, Duplicate, Paste in the piece menu.
+- **Start page** (D44): project cards with a picture of the video grid, details, and Rename, Duplicate, Delete.
+- **Empty projects aren't kept** (D45): leaving or closing a project with nothing recorded deletes it.

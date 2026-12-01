@@ -107,25 +107,120 @@ button.record.on {
   margin-bottom: 20px;
 }
 
-.project-list {
+.bar .spacer {
+  flex: 1;
+}
+
+.calibration {
+  font-size: 0.9rem;
+}
+
+.calibration.ok {
+  color: var(--accent);
+}
+
+.calibration.warn {
+  color: var(--warn);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 24px;
   list-style: none;
   padding: 0;
-  margin: 24px 0 0;
+  margin: 28px 0 0;
 }
 
-.project-list li {
-  display: grid;
-  grid-template-columns: 1fr 70px 200px auto auto;
-  gap: 12px;
-  align-items: center;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.project-list .name {
-  font-size: 1.1rem;
+.card .thumb {
+  position: relative;
   color: var(--text);
   text-decoration: none;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.card .thumb:hover {
+  border-color: var(--muted);
+}
+
+.card .thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.card .no-video {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.card .length {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.65);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 600;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+input.card-name {
+  padding: 2px 6px;
+}
+
+.card .more {
+  padding: 0 8px;
+  line-height: 1.4;
+  border-color: transparent;
+  background: transparent;
+}
+
+.card p.meta {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+}
+
+.empty-start {
+  margin: 80px auto;
+  max-width: 420px;
+  text-align: center;
+}
+
+.empty-start h2 {
+  margin: 0 0 8px;
+}
+
+.empty-start button {
+  margin-top: 20px;
 }
 
 .meta,

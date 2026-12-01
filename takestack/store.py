@@ -29,6 +29,8 @@ DEFAULT_CLICK = {'enabled': True, 'volume': 0.7, 'countIn': False}
 DEFAULT_MONITOR = {'enabled': False, 'volume': 0.8}
 # Stopping a loop recording this soon before the end of a time round still counts it as whole.
 PASS_SLACK = 0.05
+# In the folder of an empty project whose tab was closed: it's deleted when the projects are next listed.
+DISCARD_MARK = '.discard'
 # Times round a loop kept as versions; the earlier ones are dropped, so a long loop recording stays saveable.
 MAX_PASSES = 50
 
@@ -189,6 +191,14 @@ def clip_source(c: dict[str, Any], take_id: str) -> str:
 MIN_PIECE = 0.05
 
 
+def link_or_copy(src: str | Path, dst: str | Path) -> None:
+    """A hard link to `src` (no extra space), or a copy where links aren't possible."""
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
 def clip_ends(project: Project, take_id: str) -> Callable[[dict[str, Any]], float]:
     """Where each piece of a take ends (infinity while its recording's length isn't known), reading each
     recording's length once."""
@@ -303,7 +313,15 @@ class Project:
                     except NotFound:
                         continue
                     length = max(length, clip_end(c, duration) or 0.0)
-        return {'id': self.id, 'name': data['name'], 'length': length, 'updated': data['updated']}
+        return {
+            'id': self.id,
+            'name': data['name'],
+            'length': length,
+            'updated': data['updated'],
+            'tracks': len(data['tracks']),
+            'tempo': data['tempo'],
+            'timeSignature': data['timeSignature'],
+        }
 
 
 class Store:
@@ -358,6 +376,60 @@ class Store:
                 }
             )
         return project
+
+    def duplicate(self, project_id: str) -> Project:
+        """A copy of a project with all its takes, named "… copy". The files are hard links, so it takes no
+        space; exports aren't copied."""
+        with self.lock:
+            source = self.project(project_id)
+            data = source.read()
+            copy = Project(self, new_id())
+            copy.dir.mkdir()
+            copy.exports_dir.mkdir()
+            copy.takes_dir.mkdir()
+            for take_id in source.take_ids():
+                try:
+                    recording = source.take(take_id).get('status') == 'recording'
+                except NotFound:
+                    continue
+                # A recording still being made grows in place, which a link would share.
+                how = shutil.copy2 if recording else link_or_copy
+                shutil.copytree(source.take_dir(take_id), copy.take_dir(take_id), copy_function=how)
+            if source.imports_dir.is_dir():
+                shutil.copytree(source.imports_dir, copy.imports_dir, copy_function=link_or_copy)
+            else:
+                copy.imports_dir.mkdir()
+            stamp = now()
+            name = text(f'{data["name"][:55]} copy', 'name')
+            copy.write(
+                {**data, 'id': copy.id, 'name': name, 'created': stamp, 'updated': stamp, 'revision': 1}
+            )
+            return copy
+
+    def discard_if_empty(self, project_id: str, later: bool = False) -> bool:
+        """Delete a project that has nothing recorded or imported, which isn't worth keeping. With `later`
+        (the tab was closed, or is reloading), it's only marked, and goes when the projects are next
+        listed unless it's opened again first. Returns whether it was empty."""
+        with self.lock:
+            project = self.project(project_id)
+            data = project.read()
+            imports = project.imports_dir.is_dir() and any(project.imports_dir.iterdir())
+            if any(t['takes'] for t in data['tracks']) or project.take_ids() or imports:
+                return False
+            if later:
+                (project.dir / DISCARD_MARK).touch()
+            else:
+                shutil.rmtree(project.dir)
+            return True
+
+    def keep(self, project_id: str) -> None:
+        """Opened again: no longer to be discarded."""
+        (self.project(project_id).dir / DISCARD_MARK).unlink(missing_ok=True)
+
+    def discard_marked(self) -> None:
+        for project in self.projects():
+            if (project.dir / DISCARD_MARK).is_file() and not self.discard_if_empty(project.id):
+                self.keep(project.id)
 
     def delete(self, project_id: str) -> None:
         with self.lock:
@@ -575,12 +647,8 @@ class Store:
             folder = project.take_dir(copy_id)
             folder.mkdir(parents=True)
             for f in project.take_dir(take_id).iterdir():
-                if not f.is_file() or f.name == 'take.json' or f.name.startswith('.'):
-                    continue
-                try:
-                    os.link(f, folder / f.name)
-                except OSError:
-                    shutil.copy2(f, folder / f.name)
+                if f.is_file() and f.name != 'take.json' and not f.name.startswith('.'):
+                    link_or_copy(f, folder / f.name)
             project.write_take({**info, 'id': copy_id, 'created': now(), 'copiedFrom': take_id})
             return copy_id
 

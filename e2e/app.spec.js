@@ -29,15 +29,17 @@ test('record a take and see it converted', async ({ page }) => {
   await expect(page.locator('.track')).toHaveAttribute('data-state', 'ready')
 })
 
-test('projects can be renamed and deleted', async ({ page }) => {
+test('an empty project is not kept', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'New project' }).click()
   await page.getByLabel('Project name').fill('Bass line')
-  await page.getByLabel('Project name').press('Enter')
+  await saving(page, () => page.getByLabel('Project name').press('Enter'))
+  // A reload opens it again, so it stays.
+  await page.reload()
+  await expect(page.getByLabel('Project name')).toHaveValue('Bass line')
+  // Leaving it with nothing recorded discards it.
   await page.getByRole('link', { name: '← Projects' }).click()
-  await expect(page.getByRole('link', { name: 'Bass line' })).toBeVisible()
-  page.once('dialog', (d) => d.accept())
-  await page.locator('li', { hasText: 'Bass line' }).getByRole('button', { name: 'Delete' }).click()
+  await expect(page.locator('section.projects')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Bass line' })).toHaveCount(0)
 })
 
@@ -586,4 +588,36 @@ test('copy, paste and duplicate pieces', async ({ page, request }) => {
   const first = await clips(0)
   expect(first.map((c) => c.start)).toEqual([0, 6])
   expect(first[1].offset).toBe(0)
+})
+
+test('the start page shows each project as a card: rename, duplicate, delete', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 2)
+  await page.goto('/')
+  const card = page.locator(`.card[data-project="${projectId}"]`)
+  await expect(card).toContainText('2 tracks · 100 BPM 4/4')
+  await expect(card).toContainText('edited just now')
+  // The fixture's takes have video, so the card shows a picture of the grid.
+  await expect(card.locator('img')).toHaveJSProperty('complete', true)
+  expect(await card.locator('img').evaluate((img) => img.naturalWidth)).toBe(480)
+
+  await card.getByRole('button', { name: /^More for/ }).click()
+  await page.getByRole('menuitem', { name: 'Rename' }).click()
+  await card.getByLabel('Project name').fill('Song')
+  await card.getByLabel('Project name').press('Enter')
+  await expect(page.locator(`.card[data-project="${projectId}"] .card-name`)).toHaveText('Song')
+
+  await page
+    .locator(`.card[data-project="${projectId}"]`)
+    .getByRole('button', { name: /^More for/ })
+    .click()
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click()
+  await expect(page.locator('.card', { hasText: 'Song copy' })).toHaveCount(1)
+
+  page.once('dialog', (d) => d.accept())
+  await page
+    .locator('.card', { hasText: 'Song copy' })
+    .getByRole('button', { name: /^More for/ })
+    .click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
+  await expect(page.locator('.card', { hasText: 'Song copy' })).toHaveCount(0)
 })

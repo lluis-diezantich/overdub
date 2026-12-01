@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import recording
+from .export import thumbnail
 from .jobs import Jobs
 from .media import SR, decode, detect_clicks
 from .recording import RECORDING_TYPES
@@ -130,12 +131,18 @@ class Handler(BaseHTTPRequestHandler):
             case ['settings']:
                 self._json(200, store.settings())
             case ['projects']:
+                store.discard_marked()
                 projects = sorted(
                     (p.summary() for p in store.projects()), key=lambda p: p['updated'], reverse=True
                 )
                 self._json(200, projects)
             case ['projects', pid]:
                 self._json(200, store.project(pid).payload())
+            case ['projects', pid, 'thumbnail']:
+                path = thumbnail(store.project(pid))
+                if path is None:
+                    raise NotFound('thumbnail')
+                self._file(path, 'no-cache')
             case ['projects', pid, 'takes', tid]:
                 self._json(200, store.project(pid).take(tid))
             case ['projects', pid, 'takes', tid, kind] if kind in TAKE_FILES:
@@ -167,7 +174,13 @@ class Handler(BaseHTTPRequestHandler):
             case ['api', 'projects']:
                 project = store.create(obj(self._json_body(), 'project'))
                 self._json(201, project.payload())
+            case ['api', 'projects', pid, 'duplicate']:
+                self._json(201, store.duplicate(pid).summary())
+            case ['api', 'projects', pid, 'discard']:
+                later = query.get('later', [''])[0] == '1'
+                self._json(200, {'discarded': store.discard_if_empty(pid, later)})
             case ['api', 'projects', pid, 'open']:
+                store.keep(pid)
                 recording.recover(store, self.server.jobs, store.project(pid))
                 store.clean_up(pid)
                 self._json(200, store.project(pid).payload())

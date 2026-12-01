@@ -28,6 +28,10 @@ export const api = {
   // Opening also finishes abandoned recordings and removes unused take files (D6); reading doesn't.
   openProject: (id) => call('POST', `${p(id)}/open`),
   project: (id) => call('GET', p(id)),
+  duplicateProject: (id) => call('POST', `${p(id)}/duplicate`),
+  discardProject: (id) => call('POST', `${p(id)}/discard`),
+  discardUrl: (id, { later = false } = {}) => `${p(id)}/discard${later ? '?later=1' : ''}`,
+  thumbnailUrl: (id) => `${p(id)}/thumbnail`,
   saveProject: (id, body) => call('PUT', p(id), body),
   deleteProject: (id) => call('DELETE', p(id)),
   startTake: (id, body) => call('POST', `${p(id)}/takes`, body),
