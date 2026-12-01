@@ -1,3 +1,5 @@
+import { newId } from './ids.js'
+
 // Bookkeeping for a track's takes, on the editable project data. Every recording is kept as a take of
 // its own; one added to the track's take later only lives on as pieces of that take (D27).
 
@@ -48,4 +50,20 @@ export function dropPiece(track, takeId, pieceId) {
   if (!left.length) return dropTake(track, takeId)
   take.clips = left
   dropUnused(track, before)
+}
+
+// Put a piece on a track: `source` is the id of the recording it plays, which becomes a take of the track
+// if it isn't one yet. On an empty track the recording becomes the track's take; otherwise the piece is
+// added to the track's take.
+export function placePiece(track, source, piece) {
+  const own = { start: piece.start, offset: piece.offset, length: piece.length, id: piece.id }
+  if (!track.takes.some((k) => k.id === source)) track.takes.push({ id: source, clips: [{ ...own, id: newId() }] })
+  const active = track.takes.find((k) => k.id === track.activeTakeId)
+  if (!active) {
+    track.takes.find((k) => k.id === source).clips = [own]
+    track.activeTakeId = source
+    return
+  }
+  active.clips.push(source === active.id ? own : { ...own, take: source })
+  active.clips.sort((a, b) => a.start - b.start)
 }

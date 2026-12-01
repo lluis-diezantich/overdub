@@ -544,3 +544,46 @@ test('deleting a track asks first, unless turned off in Settings', async ({ page
   await saving(page, () => heads.first().getByTitle('Delete track').click())
   await expect(heads).toHaveCount(1)
 })
+
+test('a piece dragged down moves to the track below', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 2)
+  const { clips } = server(request, projectId)
+  const { x, lane } = await openTimeline(page, projectId)
+  const saved = page.waitForResponse((r) => r.request().method() === 'PUT')
+  await page.mouse.move(x(2), lane(0))
+  await page.mouse.down()
+  await page.mouse.move(x(2), lane(1), { steps: 5 })
+  await page.mouse.up()
+  await saved
+  expect(await clips(0)).toBeUndefined()
+  const moved = await clips(1)
+  expect(moved).toHaveLength(2)
+  expect(moved.map((c) => c.start)).toEqual([0, 0])
+  // It plays its recording from a copy made for the second track.
+  expect(moved.filter((c) => c.take)).toHaveLength(1)
+})
+
+test('copy, paste and duplicate pieces', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 2)
+  const { clips } = server(request, projectId)
+  const { x, lane, ruler } = await openTimeline(page, projectId)
+
+  // Copy the first track's piece and paste it at 8 s on the second track.
+  await page.mouse.click(x(2), lane(0))
+  await page.keyboard.press('ControlOrMeta+c')
+  await page
+    .locator('.heads .track')
+    .nth(1)
+    .click({ position: { x: 4, y: 4 } })
+  await page.mouse.click(x(8), ruler)
+  await saving(page, () => page.keyboard.press('ControlOrMeta+v'))
+  expect((await clips(1)).map((c) => c.start)).toEqual([0, 8])
+  expect(await clips(0)).toEqual([{ start: 0, offset: 0, length: null }])
+
+  // Duplicate the first track's piece: right after it, at 6 s.
+  await page.mouse.click(x(2), lane(0))
+  await saving(page, () => page.keyboard.press('ControlOrMeta+d'))
+  const first = await clips(0)
+  expect(first.map((c) => c.start)).toEqual([0, 6])
+  expect(first[1].offset).toBe(0)
+})

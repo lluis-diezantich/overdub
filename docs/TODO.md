@@ -27,7 +27,6 @@ Nothing left; see Done.
 
 ## Features
 
-- **Move pieces between tracks** by dragging up or down; copy, paste and duplicate pieces.
 - **Framing per tile:** choose which part of the picture stays visible when cropped; a mirror option.
 - **Export formats:** 720p or 4K, vertical 9:16 or square, other layouts such as picture-in-picture.
 - **Practice aids from tocardoida:** section markers, slower playback, a tuner.
@@ -67,3 +66,4 @@ Nothing left; see Done.
 - **Ask before deleting a track** (D41), with a setting to turn it off.
 - **Shortcuts list** on ? (D42), **Z** to zoom to fit, **⌘A** to select everything.
 - **No count over the camera without a count-in** (D40).
+- **Pieces between tracks** (D43): drag up or down, ⌘C / ⌘V / ⌘D, and Copy, Duplicate, Paste in the piece menu.

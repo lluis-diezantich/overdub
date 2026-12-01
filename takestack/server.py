@@ -175,6 +175,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(201, self._start_recording(pid, obj(self._json_body(), 'take')))
             case ['api', 'projects', pid, 'takes', tid, 'append', ('capture' | 'recording') as part]:
                 self._json(200, self._append(pid, tid, part, query))
+            case ['api', 'projects', pid, 'takes', tid, 'copy']:
+                copy_id = store.copy_take(pid, check_id(tid, 'take id'))
+                self._json(201, {'takeId': copy_id, 'take': store.project(pid).take(copy_id)})
             case ['api', 'projects', pid, 'takes', tid, 'finish']:
                 self._json(200, self._finish_recording(pid, tid))
             case ['api', 'projects', pid, 'import']:

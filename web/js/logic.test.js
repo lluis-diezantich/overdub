@@ -533,7 +533,7 @@ test('a piece that can never be sent is reported when finishing', async () => {
   await assert.rejects(upload.finish(), /not recording/)
 })
 
-import { dropPiece, dropTake, usedBy, versions } from './takes.js'
+import { dropPiece, dropTake, placePiece, usedBy, versions } from './takes.js'
 
 const trackWithRecordings = () => ({
   activeTakeId: 'a',
@@ -628,4 +628,30 @@ test('deleting the version shown shows its neighbour', () => {
   assert.equal(track.activeTakeId, 'a')
   dropTake(track, 'missing')
   assert.equal(track.activeTakeId, 'a')
+})
+
+test('a piece put on another track brings its recording along', () => {
+  const empty = { activeTakeId: null, takes: [] }
+  placePiece(empty, 'r', { start: 2, offset: 1, length: 3, id: 'p' })
+  assert.equal(empty.activeTakeId, 'r')
+  assert.deepEqual(empty.takes, [{ id: 'r', clips: [{ start: 2, offset: 1, length: 3, id: 'p' }] }])
+
+  const track = { activeTakeId: 'a', takes: [{ id: 'a', clips: [{ id: '1', start: 0, offset: 0, length: null }] }] }
+  placePiece(track, 'r', { start: 8, offset: 1, length: 3, id: 'p' })
+  assert.deepEqual(
+    track.takes.find((k) => k.id === 'a').clips.map((c) => [c.start, c.take ?? null]),
+    [
+      [0, null],
+      [8, 'r'],
+    ],
+  )
+  // The recording is a hidden source of the track's take, not a take of its own.
+  assert.deepEqual(
+    versions(track).map((k) => k.id),
+    ['a'],
+  )
+  // A piece of the take's own recording needs nothing new.
+  placePiece(track, 'a', { start: 20, offset: 0, length: 1, id: 'q' })
+  assert.equal(track.takes.length, 2)
+  assert.equal(track.takes[0].clips.at(-1).take, undefined)
 })

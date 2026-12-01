@@ -49,6 +49,8 @@ export async function projectView(root, projectId) {
     selectedTracks: new Set(firstTrack ? [firstTrack] : []),
     recording: null,
     loop: null,
+    // Pieces copied with ⌘C, to paste with ⌘V.
+    clipboard: null,
     // Why Monitor is on but can't be heard: 'devices' (not open yet), 'speakers', or null.
     monitorSilent: 'devices',
     select,
@@ -310,6 +312,11 @@ export async function projectView(root, projectId) {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
       e.preventDefault()
       return selectAll()
+    }
+    const command = { c: edits.copyPicked, v: edits.paste, d: edits.duplicatePicked }[e.key.toLowerCase()]
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && command && !ctx.recording) {
+      e.preventDefault()
+      return command()
     }
     if (e.target.closest('select')) return
     // Enter presses a focused button or menu item rather than going to the start.

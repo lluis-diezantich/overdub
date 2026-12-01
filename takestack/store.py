@@ -562,6 +562,28 @@ class Store:
     def _new_version(self, project: Project) -> str:
         return self.create_take(project.id, {'kind': 'version', 'status': 'ready', 'duration': None})
 
+    def copy_take(self, project_id: str, take_id: str) -> str:
+        """A new take with the same recording, for putting pieces of it on another track. The files are
+        hard links, so the copy takes no space and doesn't depend on the original. It isn't in the
+        project until the page saves a track that uses it. Returns its id."""
+        with self.lock:
+            project = self.project(project_id)
+            info = project.take(take_id)
+            if info.get('kind') not in ('recording', 'import') or info.get('status') != 'ready':
+                raise InvalidInput('only a recording that has finished converting can be copied')
+            copy_id = new_id()
+            folder = project.take_dir(copy_id)
+            folder.mkdir(parents=True)
+            for f in project.take_dir(take_id).iterdir():
+                if not f.is_file() or f.name == 'take.json' or f.name.startswith('.'):
+                    continue
+                try:
+                    os.link(f, folder / f.name)
+                except OSError:
+                    shutil.copy2(f, folder / f.name)
+            project.write_take({**info, 'id': copy_id, 'created': now(), 'copiedFrom': take_id})
+            return copy_id
+
     def update_take(self, project_id: str, take_id: str, **changes: Any) -> dict[str, Any]:
         with self.lock:
             project = self.project(project_id)

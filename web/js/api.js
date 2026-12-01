@@ -36,6 +36,7 @@ export const api = {
       'Content-Type': 'application/octet-stream',
     }),
   finishTake: (id, takeId) => call('POST', `${p(id)}/takes/${takeId}/finish`),
+  copyTake: (id, takeId) => call('POST', `${p(id)}/takes/${takeId}/copy`),
   take: (id, takeId) => call('GET', `${p(id)}/takes/${takeId}`),
   calibrate: (times, wav) =>
     call('POST', `/api/calibrate?times=${times.map((t) => t.toFixed(6)).join(',')}`, wav, {

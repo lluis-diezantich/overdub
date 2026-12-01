@@ -189,7 +189,18 @@ export class TimelineView {
     if (!mode) return
     this.canvas.setPointerCapture(e.pointerId)
     const original = g.take.clips[index]
-    this.drag = { mode, trackId: track.id, takeId: g.take.id, index, startX: x, original, draft: original, g, group }
+    this.drag = {
+      mode,
+      trackId: track.id,
+      takeId: g.take.id,
+      index,
+      startX: x,
+      original,
+      draft: original,
+      g,
+      group,
+      lane,
+    }
   }
 
   isPicked(pick) {
@@ -237,6 +248,7 @@ export class TimelineView {
       return this.onLoop(dragLoop(drag.original, drag.mode.slice(5), delta, options))
     }
     drag.draft = dragClip(drag.original, drag.g.duration(drag.original), drag.mode, delta, options)
+    if (drag.mode === 'move') drag.lanes = this.laneShift(drag, this.lanePoint(e).lane - drag.lane)
     if (drag.group) {
       // Every selected piece moves by what the dragged one moved, and none goes before the start.
       const picks = this.livePicks()
@@ -245,6 +257,21 @@ export class TimelineView {
         picks.map((p) => [pickKey(p), { ...p.clip, start: Math.round((p.clip.start + shift) * 1e6) / 1e6 }]),
       )
     }
+  }
+
+  // How many tracks up or down the dragged pieces go: as far as asked while every one stays on a track.
+  laneShift(drag, wanted) {
+    const tracks = this.project().tracks
+    const lanes = (drag.group ? this.livePicks().map((p) => p.trackId) : [drag.trackId]).map((id) =>
+      tracks.findIndex((t) => t.id === id),
+    )
+    return Math.max(-Math.min(...lanes), Math.min(tracks.length - 1 - Math.max(...lanes), wanted))
+  }
+
+  // The track a piece on `trackId` lands on after the drag.
+  targetTrack(drag, trackId) {
+    const tracks = this.project().tracks
+    return tracks[tracks.findIndex((t) => t.id === trackId) + (drag.lanes ?? 0)]?.id ?? trackId
   }
 
   up(e) {
@@ -256,10 +283,12 @@ export class TimelineView {
     // A click on the loop (without dragging it) turns it on or off.
     if (drag.mode.startsWith('loop-') && drag.mode !== 'loop-new' && !drag.moved) return this.onLoopToggle()
     if (drag.mode.startsWith('loop-')) return
-    if (JSON.stringify(drag.draft) === JSON.stringify(drag.original)) return
-    const changes = drag.group
-      ? this.livePicks().map((p) => ({ ...p, to: drag.drafts.get(pickKey(p)) }))
-      : [{ trackId: drag.trackId, takeId: drag.takeId, clip: drag.original, to: drag.draft }]
+    if (JSON.stringify(drag.draft) === JSON.stringify(drag.original) && !drag.lanes) return
+    const changes = (
+      drag.group
+        ? this.livePicks().map((p) => ({ ...p, to: drag.drafts?.get(pickKey(p)) ?? p.clip }))
+        : [{ trackId: drag.trackId, takeId: drag.takeId, clip: drag.original, to: drag.draft }]
+    ).map((c) => ({ ...c, toTrackId: this.targetTrack(drag, c.trackId) }))
     this.picks = changes.map((c) => ({ trackId: c.trackId, takeId: c.takeId, clip: c.to }))
     this.onClips(changes)
   }
@@ -362,12 +391,13 @@ export class TimelineView {
     g.take.clips.forEach((original, index) => {
       const drag = this.drag
       const key = pickKey({ trackId: track.id, takeId: g.take.id, clip: original })
-      const clip =
-        drag?.drafts?.get(key) ?? (drag && drag.takeId === g.take.id && drag.index === index ? drag.draft : original)
+      const draft = drag?.drafts?.get(key) ?? (drag && drag.takeId === g.take.id && drag.index === index && drag.draft)
+      const clip = draft || original
       const x0 = timeToX(clip.start, view)
       const x1 = timeToX(clipEnd(clip, g.shown(clip)), view)
       if (x1 < 0 || x0 > width) return
-      const top = y + PAD
+      // A piece being dragged onto another track is drawn there.
+      const top = y + PAD + (draft ? (drag.lanes ?? 0) * ROW : 0)
       const hgt = ROW - 2 * PAD
       ctx.globalAlpha = dim ? 0.35 : 1
       ctx.fillStyle = 'rgb(255 255 255 / 0.06)'

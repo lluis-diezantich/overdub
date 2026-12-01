@@ -1,9 +1,11 @@
+import { api } from '../../api.js'
 import { toast } from '../../dom.js'
 import { clipIndexAt, joinNext, nextInTake, removeClip, restoreWhole, sortClips, splitClip } from '../../edits.js'
 import { showMenu } from '../../menu.js'
 import { snapToBeat } from '../../music.js'
-import { activeTake, sourceTake } from '../../playback.js'
-import { dropPiece, dropTake, dropUnused, sourcesOf } from '../../takes.js'
+import { activeTake, clipEnd, sourceTake } from '../../playback.js'
+import { newId } from '../../ids.js'
+import { dropPiece, dropTake, dropUnused, placePiece, sourcesOf } from '../../takes.js'
 
 const samePlace = (a, b) => a.start === b.start && a.offset === b.offset && a.length === b.length
 
@@ -61,8 +63,108 @@ export function editing(ctx) {
     })
   }
 
-  // Pieces dragged on the timeline.
+  // A piece as it can be put somewhere else: its recording and where in it it starts and ends.
+  function portable(trackId, clip) {
+    const track = state.data.tracks.find((t) => t.id === trackId)
+    const take = track && activeTake(track)
+    const source = take && sourceTake(track, take, clip)
+    return source && { fromTrackId: trackId, source, clip: { ...clip } }
+  }
+
+  // Put copies of pieces at new places, on any track: [{ fromTrackId, source, clip, toTrackId, start }].
+  // On another track a piece needs its recording there too, which the server copies first. With `move`,
+  // the originals go. One undo step. Resolves to the new pieces, for selecting them.
+  async function placePieces(items, { move = false } = {}) {
+    if (!items.length) return []
+    if (items.some((it) => it.source.info?.status !== 'ready'))
+      return (toast('Wait until the take has finished converting.', 'error'), [])
+    const sourceOn = new Map()
+    try {
+      for (const it of items) {
+        const key = `${it.source.id} ${it.toTrackId}`
+        const there = state.data.tracks.find((t) => t.id === it.toTrackId)?.takes.some((k) => k.id === it.source.id)
+        if (there) sourceOn.set(key, it.source.id)
+        else if (!sourceOn.has(key)) sourceOn.set(key, (await api.copyTake(ctx.projectId, it.source.id)).takeId)
+      }
+    } catch (e) {
+      return (toast(`Couldn't copy the recording: ${e.message}`, 'error'), [])
+    }
+    const placed = items.map((it) => ({ ...it, id: newId() }))
+    await edit((d) => {
+      for (const it of placed) {
+        if (move) {
+          const from = d.tracks.find((t) => t.id === it.fromTrackId)
+          if (from) dropPiece(from, from.activeTakeId, it.clip.id)
+        }
+        const to = d.tracks.find((t) => t.id === it.toTrackId)
+        const piece = { start: Math.max(0, it.start), offset: it.clip.offset, length: it.clip.length, id: it.id }
+        if (to) placePiece(to, sourceOn.get(`${it.source.id} ${it.toTrackId}`), piece)
+      }
+    })
+    return placed.map((it) => ({ trackId: it.toTrackId, id: it.id }))
+  }
+
+  // Select pieces by id once they're on the timeline.
+  function pick(placed) {
+    ctx.timeline.picks = placed.flatMap(({ trackId, id }) => {
+      const track = state.data.tracks.find((t) => t.id === trackId)
+      const clip = track && activeTake(track)?.clips.find((c) => c.id === id)
+      return clip ? [{ trackId, takeId: track.activeTakeId, clip }] : []
+    })
+    ctx.wake()
+  }
+
+  // ⌘C: remember the selected pieces.
+  function copyPicked() {
+    const picks = ctx.timeline.livePicks()
+    if (!picks.length) return toast('Click a piece first (Shift+click for more), then copy.')
+    ctx.clipboard = picks.map((p) => portable(p.trackId, p.clip)).filter(Boolean)
+    toast(`Copied ${ctx.clipboard.length === 1 ? 'a piece' : `${ctx.clipboard.length} pieces`}.`)
+  }
+
+  const startOf = (items) => Math.min(...items.map((it) => it.clip.start))
+  const lengthIn = (it) => clipEnd(it.clip, it.source.info?.duration ?? null) - it.clip.start
+
+  // ⌘V: the copied pieces at the playhead: on the selected track if they came from one track, otherwise
+  // each on the track it came from.
+  async function paste() {
+    const items = ctx.clipboard ?? []
+    if (!items.length) return toast('Copy a piece first (⌘C).')
+    const oneTrack = new Set(items.map((it) => it.fromTrackId)).size === 1
+    const shift = ctx.player.heardPosition() - startOf(items)
+    const target = (it) => (oneTrack && ctx.selectedTrack ? ctx.selectedTrack : it.fromTrackId)
+    const placed = await placePieces(
+      items
+        .filter((it) => state.data.tracks.some((t) => t.id === target(it)))
+        .map((it) => ({ ...it, toTrackId: target(it), start: it.clip.start + shift })),
+    )
+    pick(placed)
+  }
+
+  // ⌘D: the selected pieces again, straight after them.
+  async function duplicatePicked() {
+    const items = ctx.timeline
+      .livePicks()
+      .map((p) => portable(p.trackId, p.clip))
+      .filter(Boolean)
+    if (!items.length) return toast('Click a piece first (Shift+click for more), then duplicate.')
+    const end = Math.max(...items.map((it) => it.clip.start + lengthIn(it)))
+    const shift = end - startOf(items)
+    pick(await placePieces(items.map((it) => ({ ...it, toTrackId: it.fromTrackId, start: it.clip.start + shift }))))
+  }
+
+  // Pieces dragged on the timeline; those dragged onto another track move there.
   function moveClips(changes) {
+    const across = changes.filter((c) => c.toTrackId && c.toTrackId !== c.trackId)
+    if (across.length) {
+      const items = across
+        .map((c) => {
+          const it = portable(c.trackId, c.clip)
+          return it && { ...it, toTrackId: c.toTrackId, start: c.to.start }
+        })
+        .filter(Boolean)
+      return placePieces(items, { move: true }).then(pick)
+    }
     edit((d) => {
       for (const { trackId, takeId, clip, to } of changes) {
         const take = d.tracks.find((t) => t.id === trackId)?.takes.find((k) => k.id === takeId)
@@ -118,6 +220,9 @@ export function editing(ctx) {
         disabled: nextInTake(take.clips, index) < 0,
         action: () => editClips(trackId, take.id, (c) => joinNext(c, index, duration)),
       },
+      { label: 'Copy', action: () => copyPicked() },
+      { label: 'Duplicate', action: () => duplicatePicked() },
+      { label: 'Paste at the playhead', disabled: !ctx.clipboard?.length, action: () => paste() },
       {
         label: 'Restore whole take',
         disabled: take.clips.length === 1 && samePlace(take.clips[0], whole[0]),
@@ -126,5 +231,5 @@ export function editing(ctx) {
     ])
   }
 
-  return { splitAtPlayhead, deletePicked, moveClips, deleteTrack, openMenu }
+  return { splitAtPlayhead, deletePicked, moveClips, deleteTrack, openMenu, copyPicked, paste, duplicatePicked }
 }

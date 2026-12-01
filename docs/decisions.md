@@ -170,3 +170,7 @@ The × on a track head asks for confirmation first. Settings has "Ask before del
 
 ? (or the ? button on the title line) opens a list of the keys and gestures; Esc, ? or a click outside closes it. Z zooms the timeline to show the whole project, and ⌘A selects every track and every piece of their takes.
 
+## D43 — Pieces move and copy between tracks; the recording is copied with hard links (2026-12-01, accepted)
+
+A piece can be dragged up or down onto another track, copied (⌘C) and pasted at the playhead (⌘V: on the selected track if the pieces came from one track, otherwise each on its own track), and duplicated straight after itself (⌘D); the piece menu has Copy, Duplicate and Paste. A piece can only play a recording that is one of its own track's takes (D26), so a piece put on another track first gets a copy of its recording there: `POST /api/projects/<id>/takes/<take>/copy` makes a new take whose files are hard links to the original's (no extra space, and it doesn't depend on the original), which becomes a hidden source of the track's take, or the track's take if the track was empty. Only recordings that have finished converting can be copied. The move or paste itself is one save and one undo; a copy that ends up unused is removed when the project is next opened (D6). Like a moved piece, a pasted one may overlap others; nothing under it is cut out.
+

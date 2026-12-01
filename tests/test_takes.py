@@ -542,3 +542,28 @@ def test_a_version_is_never_converted(
     job = Job('j', 'convert', project['id'], version, {})
     with pytest.raises(JobFailed, match='nothing to convert'):
         convert_runner(store)(job)
+
+
+def test_a_ready_take_can_be_copied_for_another_track(
+    client: Client, project: dict[str, Any], store: Store
+) -> None:
+    project, tid = new_take(client, project)
+    pid = project['id']
+    # Not while it's converting.
+    assert client.json('POST', f'/api/projects/{pid}/takes/{tid}/copy')[0] == 400
+    store.update_take(pid, tid, status='ready', duration=1.0)
+    code, out = client.json('POST', f'/api/projects/{pid}/takes/{tid}/copy')
+    assert code == 201
+    copy = out['takeId']
+    assert out['take']['copiedFrom'] == tid and out['take']['duration'] == 1.0
+    folder = store.project(pid).take_dir(copy)
+    original = store.project(pid).take_dir(tid)
+    assert (folder / 'capture.f32').stat().st_ino == (original / 'capture.f32').stat().st_ino
+
+    # A second track can use it.
+    project, _ = with_track(client, client.json('GET', f'/api/projects/{pid}')[1])
+    body = editable(project)
+    body['tracks'][1]['takes'] = [{'id': copy, 'clips': [{'start': 2.0, 'offset': 0.0, 'length': None}]}]
+    body['tracks'][1]['activeTakeId'] = copy
+    code, saved = client.json('PUT', f'/api/projects/{pid}', body)
+    assert code == 200, saved
