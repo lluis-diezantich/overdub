@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from takestack.export import export_runner, file_name, grid_layout, mix, plan, thumbnail
-from takestack.jobs import Job, JobFailed, Jobs
+from takestack.jobs import Job, JobCancelled, JobFailed, Jobs
 from takestack.media import SR, convert_runner, decode, read_wav, write_wav
 from takestack.store import Project, Store
 
@@ -386,3 +386,50 @@ def test_exporting_only_the_loop(store: Store) -> None:
                 {'format': 'audio', 'range': {'start': 10.0, 'end': 12.0}},
             )
         )
+
+
+def test_exports_in_the_same_minute_dont_replace_each_other(store: Store) -> None:
+    project = project_with(store, track(0))
+    audio_take(
+        store,
+        project,
+        track(0)['id'],
+        np.full(SR, 0.5, np.float32),
+        {'start': 0.0, 'offset': 0.0, 'length': None},
+    )
+    run = export_runner(store)
+    first = run(Job('a', 'export', project.id, 'audio', {'format': 'audio'}))['file']
+    second = run(Job('b', 'export', project.id, 'audio', {'format': 'audio'}))['file']
+    assert first != second
+    assert (project.exports_dir / first).is_file() and (project.exports_dir / second).is_file()
+
+
+def test_a_cancelled_export_of_separate_tracks_leaves_no_files(store: Store) -> None:
+    project = project_with(store, track(0, name='A'), track(1, name='B'))
+    for i in range(2):
+        audio_take(
+            store,
+            project,
+            track(i)['id'],
+            np.full(SR, 0.5, np.float32),
+            {'start': 0.0, 'offset': 0.0, 'length': None},
+        )
+    job = Job('j', 'export', project.id, 'audio-separate', {'format': 'audio', 'separate': True})
+    reports = job.report
+
+    def cancel_after_first(progress: float) -> None:
+        reports(progress)
+        if progress > 0.5:
+            job.cancelled = True
+
+    job.report = cancel_after_first  # type: ignore[method-assign]
+    with pytest.raises(JobCancelled):
+        export_runner(store)(job)
+    assert list(project.exports_dir.iterdir()) == []
+
+
+def test_a_thumbnail_that_cannot_be_made_is_left_out(store: Store) -> None:
+    project = project_with(store, track(0))
+    take_id = recorded_take(store, project, track(0)['id'], flash_at=1.0)
+    (project.take_dir(take_id) / 'video.mp4').write_bytes(b'broken')
+    assert thumbnail(project) is None

@@ -207,18 +207,29 @@ export function editing(ctx) {
     const duration = durationIn(track, take)
     const at = event.altKey ? time : snapToBeat(time, state.data)
     const splitAt = clipIndexAt(take.clips, duration, at) === index ? at : time
-    const split = duration(take.clips[index]) != null ? splitClip(take.clips, index, splitAt, duration) : null
+    const canSplit = (clips, i) => duration(clips[i]) != null && splitClip(clips, i, splitAt, duration) != null
     const single = take.clips.length === 1
     const whole = restoreWhole(take.clips, take.info?.placement)
+    // The edits find the piece by its id when they run: a save may have changed the order since.
+    const pieceId = take.clips[index].id
+    const onPiece = (change) =>
+      editClips(trackId, take.id, (clips) => {
+        const i = clips.findIndex((c) => c.id === pieceId)
+        return i < 0 ? clips : (change(clips, i) ?? clips)
+      })
     showMenu(event, [
-      { label: 'Split here', disabled: !split, action: () => editClips(trackId, take.id, () => split) },
+      {
+        label: 'Split here',
+        disabled: !canSplit(take.clips, index),
+        action: () => onPiece((c, i) => (duration(c[i]) != null ? splitClip(c, i, splitAt, duration) : null)),
+      },
       single
         ? { label: 'Delete take', action: () => deleteTake(track) }
-        : { label: 'Delete this piece', action: () => editClips(trackId, take.id, (c) => removeClip(c, index)) },
+        : { label: 'Delete this piece', action: () => onPiece(removeClip) },
       {
         label: 'Join with next piece',
         disabled: nextInTake(take.clips, index) < 0,
-        action: () => editClips(trackId, take.id, (c) => joinNext(c, index, duration)),
+        action: () => onPiece((c, i) => joinNext(c, i, duration)),
       },
       { label: 'Copy', action: () => copyPicked() },
       { label: 'Duplicate', action: () => duplicatePicked() },
@@ -231,5 +242,15 @@ export function editing(ctx) {
     ])
   }
 
-  return { splitAtPlayhead, deletePicked, moveClips, deleteTrack, openMenu, copyPicked, paste, duplicatePicked }
+  return {
+    splitAtPlayhead,
+    deletePicked,
+    moveClips,
+    deleteTrack,
+    deleteTake,
+    openMenu,
+    copyPicked,
+    paste,
+    duplicatePicked,
+  }
 }

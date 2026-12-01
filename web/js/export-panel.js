@@ -90,6 +90,10 @@ export class ExportPanel {
     this.el.classList.toggle('working', on)
   }
 
+  dispose() {
+    this.closed = true
+  }
+
   async cancel() {
     if (!this.job) return
     this.cancelButton.disabled = true
@@ -106,6 +110,11 @@ export class ExportPanel {
     const project = this.project()
     const body = { kind, separate: this.separate.checked }
     const loop = this.loop()
+    if (this.onlyLoop.checked && !loop) {
+      this.refresh()
+      this.status.textContent = 'The loop has gone: make one again, or untick "Loop only".'
+      return
+    }
     if (loop && this.onlyLoop.checked) body.range = { start: loop.start, end: loop.end }
     // Videos always show each track's name.
     if (kind === 'video') {
@@ -121,6 +130,8 @@ export class ExportPanel {
         this.bar.style.width = `${Math.round(job.progress * 100)}%`
         this.status.textContent = job.state === 'queued' ? 'Waiting…' : `Exporting… ${Math.round(job.progress * 100)}%`
         await new Promise((resolve) => setTimeout(resolve, 500))
+        // The page was left: the export goes on, but there's nothing here to show it in.
+        if (this.closed) return
         job = await api.exportJob(this.projectId, job.id)
       }
       if (job.state === 'cancelled') {

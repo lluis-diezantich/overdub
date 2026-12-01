@@ -4,7 +4,8 @@ import { clickTimes, formatTime } from './music.js'
 import { encodeWav } from './wav.js'
 import { checkInput, checkOutput } from './devices.js'
 import { browserFamily, browserName, calibrationTimes, judge } from './calibration.js'
-import { editable, freeGridSlot, newId, newTrack } from './project-state.js'
+import { editable, freeGridSlot, newTrack } from './project-state.js'
+import { newId } from './ids.js'
 import { pickMimeType, placement, preRollFor } from './recorder.js'
 
 const project = { tempo: 120, timeSignature: [4, 4] }
@@ -318,7 +319,7 @@ test('undo and redo step through snapshots, and a new change clears redo', () =>
   assert.equal(history.undo('a'), null)
   assert.equal(history.redo('a'), 'b')
   history.record('b2')
-  assert.equal(history.canRedo, false)
+  assert.equal(history.future.length, 0)
   assert.equal(history.undo('x'), 'b2')
 })
 
@@ -327,7 +328,7 @@ test('a failed undo puts the step back', () => {
   history.record('a')
   const snapshot = history.undo('b')
   history.restore('undo', snapshot)
-  assert.equal(history.canRedo, false)
+  assert.equal(history.future.length, 0)
   assert.equal(history.undo('b'), 'a')
 })
 

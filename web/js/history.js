@@ -39,12 +39,4 @@ export class History {
       this.future.push(snapshot)
     }
   }
-
-  get canUndo() {
-    return this.past.length > 0
-  }
-
-  get canRedo() {
-    return this.future.length > 0
-  }
 }

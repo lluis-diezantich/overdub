@@ -2,6 +2,7 @@ import { api } from '../api.js'
 import { h, toast } from '../dom.js'
 import { showMenu } from '../menu.js'
 import { formatTime } from '../music.js'
+import { editable, historyKey } from '../project-state.js'
 
 // "2 h ago", "yesterday", "3 Nov": when a project was last changed.
 export function editedAgo(iso, now = Date.now()) {
@@ -40,7 +41,7 @@ export async function projectsView(root) {
   const remove = async (p) => {
     if (!confirm(`Delete "${p.name}" and all its recordings? This can't be undone.`)) return
     await api.deleteProject(p.id)
-    localStorage.removeItem(`takestack.history.${p.id}`)
+    localStorage.removeItem(historyKey(p.id))
     toast(`Deleted "${p.name}"`)
     refresh()
   }
@@ -50,7 +51,6 @@ export async function projectsView(root) {
     refresh()
   }
   const save = async (p, name) => {
-    const { editable } = await import('../project-state.js')
     await api.saveProject(p.id, { ...editable(await api.project(p.id)), name })
     refresh()
   }
@@ -63,8 +63,11 @@ export async function projectsView(root) {
       if (done) return
       done = true
       const name = input.value.trim()
-      if (keep && name && name !== p.name) save(p, name).catch((e) => toast(e.message, 'error'))
-      else input.replaceWith(nameEl)
+      if (!keep || !name || name === p.name) return input.replaceWith(nameEl)
+      save(p, name).catch((e) => {
+        toast(e.message, 'error')
+        input.replaceWith(nameEl)
+      })
     }
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') finish(true)

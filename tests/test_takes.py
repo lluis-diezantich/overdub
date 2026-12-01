@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import os
 import time
 from datetime import UTC, datetime, timedelta
@@ -588,3 +589,38 @@ def test_a_ready_take_can_be_copied_for_another_track(
     body['tracks'][1]['activeTakeId'] = copy
     code, saved = client.json('PUT', f'/api/projects/{pid}', body)
     assert code == 200, saved
+
+
+def test_a_duplicate_converts_the_takes_that_were_still_converting(
+    client: Client, project: dict[str, Any], jobs: Jobs
+) -> None:
+    project, tid = new_take(client, project)
+    code, copy = client.json('POST', f'/api/projects/{project["id"]}/duplicate')
+    assert code == 201
+    waiting = [j for j in jobs._jobs.values() if j.kind == 'convert' and j.project_id == copy['id']]
+    assert [j.target for j in waiting] == [tid]
+
+
+def test_cancelling_a_waiting_export_removes_its_labels(
+    client: Client, project: dict[str, Any], store: Store
+) -> None:
+    project, _ = new_take(client, project)
+    pid = project['id']
+    label = 'data:image/png;base64,' + base64.b64encode(b'\x89PNG\r\n\x1a\nrest').decode()
+    track_id = project['tracks'][0]['id']
+    _, job = client.json(
+        'POST', f'/api/projects/{pid}/export', {'kind': 'video', 'labels': {track_id: label}}
+    )
+    assert list((store.root / 'tmp').glob('labels-*'))
+    # Asking again gives the same export, without a second set of labels.
+    _, again = client.json(
+        'POST', f'/api/projects/{pid}/export', {'kind': 'video', 'labels': {track_id: label}}
+    )
+    assert again['id'] == job['id'] and len(list((store.root / 'tmp').glob('labels-*'))) == 1
+    # A loop-only export of another stretch is a different one.
+    other = {'kind': 'video', 'range': {'start': 1.0, 'end': 2.0}}
+    assert client.json('POST', f'/api/projects/{pid}/export', other)[1]['id'] != job['id']
+
+    code, cancelled = client.json('DELETE', f'/api/projects/{pid}/export/{job["id"]}')
+    assert code == 200 and cancelled['state'] == 'cancelled'
+    assert not list((store.root / 'tmp').glob('labels-*'))

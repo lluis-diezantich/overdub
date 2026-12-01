@@ -192,6 +192,11 @@ export function titleBar(ctx) {
   return {
     el: h('header.bar.project-bar', h('a.link', { href: '#/' }, '← Projects'), title, settingsEl),
     render,
-    dispose: () => document.removeEventListener('pointerdown', closeExport),
+    // The loop changed: "Loop only" follows it.
+    refreshExport: () => exportPanel.refresh(),
+    dispose: () => {
+      document.removeEventListener('pointerdown', closeExport)
+      exportPanel.dispose()
+    },
   }
 }

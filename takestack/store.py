@@ -8,7 +8,7 @@ import re
 import secrets
 import shutil
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -201,6 +201,18 @@ def link_or_copy(src: str | Path, dst: str | Path) -> None:
         shutil.copy2(src, dst)
 
 
+def copy_take_files(source: Path, to: Path) -> None:
+    """A take's files in a new folder, as hard links; not its take.json or any half-written file."""
+    to.mkdir(parents=True)
+    for f in source.iterdir():
+        if f.is_file() and f.name != 'take.json' and not f.name.startswith('.'):
+            link_or_copy(f, to / f.name)
+
+
+def active_take(track: dict[str, Any]) -> dict[str, Any] | None:
+    return next((k for k in track['takes'] if k['id'] == track['activeTakeId']), None)
+
+
 def clip_ends(project: Project, take_id: str) -> Callable[[dict[str, Any]], float]:
     """Where each piece of a take ends (infinity while its recording's length isn't known), reading each
     recording's length once."""
@@ -302,19 +314,23 @@ class Project:
                 take['clips'] = with_ids(take['id'], take['clips'])
         return data
 
+    def pieces(self, track: dict[str, Any]) -> Iterator[tuple[dict[str, Any], str, dict[str, Any]]]:
+        """The pieces of a track's take, each with the take its recording is in and that take's details;
+        pieces whose recording has gone are left out."""
+        take = active_take(track)
+        for clip in take['clips'] if take else []:
+            source = clip_source(clip, take['id'])
+            try:
+                yield clip, source, self.take(source)
+            except NotFound:
+                continue
+
     def summary(self) -> dict[str, Any]:
         data = self.read()
         length = 0.0
         for track in data['tracks']:
-            for take in track['takes']:
-                if take['id'] != track['activeTakeId']:
-                    continue
-                for c in take['clips']:
-                    try:
-                        duration = self.take(clip_source(c, take['id'])).get('duration')
-                    except NotFound:
-                        continue
-                    length = max(length, clip_end(c, duration) or 0.0)
+            for clip, _, info in self.pieces(track):
+                length = max(length, clip_end(clip, info.get('duration')) or 0.0)
         return {
             'id': self.id,
             'name': data['name'],
@@ -391,12 +407,15 @@ class Store:
             copy.takes_dir.mkdir()
             for take_id in source.take_ids():
                 try:
-                    recording = source.take(take_id).get('status') == 'recording'
+                    info = source.take(take_id)
                 except NotFound:
                     continue
-                # A recording still being made grows in place, which a link would share.
-                how = shutil.copy2 if recording else link_or_copy
-                shutil.copytree(source.take_dir(take_id), copy.take_dir(take_id), copy_function=how)
+                # One still being recorded isn't on the timeline yet, and would go on growing in place.
+                if info.get('status') == 'recording':
+                    continue
+                copy_take_files(source.take_dir(take_id), copy.take_dir(take_id))
+                info.pop('unusedSince', None)
+                copy.write_take(info)
             if source.imports_dir.is_dir():
                 shutil.copytree(source.imports_dir, copy.imports_dir, copy_function=link_or_copy)
             else:
@@ -578,7 +597,7 @@ class Store:
             if any(k['id'] == take_id for k in track['takes']):
                 return
             track['takes'].append({'id': take_id, 'clips': [{**first_clip, 'id': new_id()}]})
-            base = next((k for k in track['takes'] if k['id'] == track['activeTakeId']), None)
+            base = active_take(track)
             passes = 0
             if loop is not None and until is not None:
                 passes = math.floor((until - loop['start'] + PASS_SLACK) / (loop['end'] - loop['start']))
@@ -646,11 +665,8 @@ class Store:
             if info.get('kind') not in ('recording', 'import') or info.get('status') != 'ready':
                 raise InvalidInput('only a recording that has finished converting can be copied')
             copy_id = new_id()
-            folder = project.take_dir(copy_id)
-            folder.mkdir(parents=True)
-            for f in project.take_dir(take_id).iterdir():
-                if f.is_file() and f.name != 'take.json' and not f.name.startswith('.'):
-                    link_or_copy(f, folder / f.name)
+            copy_take_files(project.take_dir(take_id), project.take_dir(copy_id))
+            info.pop('unusedSince', None)
             project.write_take({**info, 'id': copy_id, 'created': now(), 'copiedFrom': take_id})
             return copy_id
 

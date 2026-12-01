@@ -4,7 +4,7 @@ import { icon, setIcon } from '../../icons.js'
 import { knob } from '../../knob.js'
 import { formatTime } from '../../music.js'
 import { activeTake, clipLength, pieces, sourceTake } from '../../playback.js'
-import { dropTake, versions } from '../../takes.js'
+import { versions } from '../../takes.js'
 import { COLORS } from '../../timeline-view.js'
 
 const IMPORT_TYPES = /\.(mp3|wav|m4a|flac)$/i
@@ -13,7 +13,7 @@ export const ESTIMATED =
 
 // The state of a track's take, whose pieces can come from several recordings: shown as the track's
 // tooltip (the timeline shows converting and problems on the pieces themselves).
-export function trackStatus(track) {
+function trackStatus(track) {
   const take = activeTake(track)
   if (!take) return { state: 'empty', text: 'Empty' }
   const sources = [...new Set(take.clips.map((c) => sourceTake(track, take, c)))].filter(Boolean)
@@ -31,7 +31,7 @@ export function trackStatus(track) {
 
 // The track heads next to the timeline (name, mute, solo, volume, delete), with a strip under the last
 // one for adding a track or importing audio as one.
-export function trackList(ctx, { deleteTrack }) {
+export function trackList(ctx, { deleteTrack, deleteTake }) {
   const { state, edit, projectId } = ctx
   const el = h('div.heads')
 
@@ -103,7 +103,11 @@ export function trackList(ctx, { deleteTrack }) {
   }
 
   const render = renderWhenIdle(el, () => {
-    const update = (track, mutate) => edit((d) => mutate(d.tracks.find((t) => t.id === track.id)))
+    const update = (track, mutate) =>
+      edit((d) => {
+        const t = d.tracks.find((x) => x.id === track.id)
+        if (t) mutate(t)
+      })
     // Mute, solo and volume on a selected track change every selected track.
     const updateAll = (track, mutate) =>
       edit((d) => {
@@ -206,7 +210,7 @@ export function trackList(ctx, { deleteTrack }) {
       list.findIndex((k) => k.id === track.activeTakeId),
     )
     const show = (i) => update(track, (t) => (t.activeTakeId = list[i].id))
-    const remove = h('button.small.danger', { onclick: () => update(track, (t) => dropTake(t, list[index].id)) })
+    const remove = h('button.small.danger', { onclick: () => deleteTake(track) })
     setIcon(remove, 'bin', 'Delete this take')
     return h(
       'div.versions',

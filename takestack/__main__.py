@@ -12,7 +12,7 @@ from .export import export_runner
 from .jobs import Jobs
 from .media import convert_runner, ffmpeg_status
 from .server import App
-from .store import NotFound, Store
+from .store import Store
 
 DEFAULT_DATA = Path(__file__).resolve().parent.parent / 'data'
 
@@ -53,14 +53,7 @@ def main() -> None:
 
     store = Store(args.data)
     jobs = Jobs({'convert': convert_runner(store), 'export': export_runner(store)})
-    # Conversions interrupted by a restart are started again.
-    for project in store.projects():
-        for take_id in project.take_ids():
-            try:
-                if project.take(take_id).get('status') == 'processing':
-                    jobs.submit('convert', project.id, take_id)
-            except NotFound:
-                pass
+    recording.resume_conversions(store, jobs)
     jobs.start()
     start_recovery(store, jobs)
 

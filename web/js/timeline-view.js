@@ -1,5 +1,5 @@
 import { h } from './dom.js'
-import { clipEnd, hasOwnMedia } from './playback.js'
+import { activeTake, clipEnd, hasOwnMedia, sourceTake } from './playback.js'
 import {
   dragClip,
   hitClip,
@@ -14,8 +14,8 @@ import {
 } from './timeline.js'
 import { dragLoop, hitLoop, makeLoop } from './loop.js'
 
-export const RULER = 28
-export const ROW = 76
+const RULER = 28
+const ROW = 76
 const PAD = 6
 export const COLORS = ['#6cc3a8', '#e3b04b', '#8fa8e8', '#e88aa8', '#b3d36b', '#d99a6c', '#a98fe0', '#6cc9d9']
 // Takes still converting have no length yet; show them this long.
@@ -113,7 +113,7 @@ export class TimelineView {
   // Select every piece of every track's take.
   pickAll() {
     this.picks = this.project().tracks.flatMap((track) => {
-      const take = track.takes.find((k) => k.id === track.activeTakeId)
+      const take = activeTake(track)
       return take ? take.clips.map((clip) => ({ trackId: track.id, takeId: take.id, clip })) : []
     })
   }
@@ -127,9 +127,9 @@ export class TimelineView {
 
   // The active take of a track, with where each of its pieces comes from and how long that recording is.
   geometry(track) {
-    const take = track.takes.find((k) => k.id === track.activeTakeId)
+    const take = activeTake(track)
     if (!take) return null
-    const source = (clip) => track.takes.find((k) => k.id === (clip.take ?? take.id))
+    const source = (clip) => sourceTake(track, take, clip)
     const duration = (clip) => {
       const info = source(clip)?.info
       return info?.duration ?? (info?.status === 'error' ? 0 : null)

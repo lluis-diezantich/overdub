@@ -8,6 +8,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -17,7 +20,7 @@ import numpy as np
 
 from .jobs import Job, JobCancelled, JobFailed, check_cancelled
 from .media import PREVIEW_FPS, SR, align_filter, camera_file, read_wav, run, write_wav
-from .store import NotFound, Project, Store, clip_end, clip_source
+from .store import Project, Store, clip_end
 
 log = logging.getLogger(__name__)
 
@@ -77,15 +80,9 @@ def plan(project: Project) -> list[Part]:
     data = project.read()
     parts = []
     for track in data['tracks']:
-        if not audible(track, data['tracks']) or track['activeTakeId'] is None:
+        if not audible(track, data['tracks']):
             continue
-        take = next(k for k in track['takes'] if k['id'] == track['activeTakeId'])
-        for clip in take['clips']:
-            source = clip_source(clip, take['id'])
-            try:
-                info = project.take(source)
-            except NotFound:
-                continue
+        for clip, source, info in project.pieces(track):
             if info.get('status') in ('uploading', 'processing'):
                 raise JobFailed(f'"{track["name"]}" is still being converted; export again when it is ready')
             if info.get('status') != 'ready':
@@ -276,6 +273,23 @@ def unique(name: str, taken: set[str]) -> str:
     return out
 
 
+@contextmanager
+def dropped_if_cancelled(project: Project, files: list[dict[str, str]]) -> Iterator[None]:
+    """A cancelled export of separate tracks leaves none of the files it had made."""
+    try:
+        yield
+    except JobCancelled:
+        for f in files:
+            (project.exports_dir / f['file']).unlink(missing_ok=True)
+        raise
+
+
+def existing(project: Project) -> set[str]:
+    """Names of the exports already made, which a new one mustn't replace."""
+    folder = project.exports_dir
+    return {f.name for f in folder.iterdir()} if folder.is_dir() else set()
+
+
 def export_runner(store: Store):
     def export(job: Job) -> dict[str, Any]:
         project = store.project(job.project_id)
@@ -307,7 +321,7 @@ def run_export(project: Project, job: Job, labels_dir: Path | None) -> dict[str,
         if fmt == 'video':
             return export_tracks(project, job, parts, length, labels_dir)
         return export_audio_tracks(project, job, parts, length)
-    name = file_name(project.read()['name'], 'mp4' if fmt == 'video' else 'wav')
+    name = unique(file_name(project.read()['name'], 'mp4' if fmt == 'video' else 'wav'), existing(project))
     out = project.exports_dir / name
     project.exports_dir.mkdir(exist_ok=True)
     tmp = project.exports_dir / f'.{name}.tmp.{"mp4" if fmt == "video" else "wav"}'
@@ -350,25 +364,26 @@ def export_tracks(
         raise JobFailed('none of the audible tracks has video; export audio only instead')
     now = datetime.now()
     project_name = project.read()['name']
-    files = []
-    taken: set[str] = set()
-    for i, tile in enumerate(tiles):
-        check_cancelled(job)
-        own = [p for p in parts if p.track_id == tile.track_id]
-        name = unique(file_name(project_name, 'mp4', now, own[0].name), taken)
-        tmp = project.exports_dir / f'.{name}.tmp.mp4'
-        audio_file = project.exports_dir / f'.track-{tile.track_id}.wav'
-        label = labels_dir / f'{tile.track_id}.png' if labels_dir else None
-        labels = {tile.track_id: label} if label and label.is_file() else {}
-        try:
-            write_wav(audio_file, mix(own, length=length))
-            cmd = video_command([tile], length, audio_file, tmp, labels)
-            run_with_progress(cmd, length, job, 0.1 + 0.9 * i / len(tiles), 0.9 / len(tiles))
-            tmp.replace(project.exports_dir / name)
-        finally:
-            tmp.unlink(missing_ok=True)
-            audio_file.unlink(missing_ok=True)
-        files.append({'file': name, 'url': f'/api/projects/{project.id}/exports/{name}'})
+    files: list[dict[str, str]] = []
+    taken = existing(project)
+    with dropped_if_cancelled(project, files):
+        for i, tile in enumerate(tiles):
+            check_cancelled(job)
+            own = [p for p in parts if p.track_id == tile.track_id]
+            name = unique(file_name(project_name, 'mp4', now, own[0].name), taken)
+            tmp = project.exports_dir / f'.{name}.tmp.mp4'
+            audio_file = project.exports_dir / f'.track-{tile.track_id}.wav'
+            label = labels_dir / f'{tile.track_id}.png' if labels_dir else None
+            labels = {tile.track_id: label} if label and label.is_file() else {}
+            try:
+                write_wav(audio_file, mix(own, length=length))
+                cmd = video_command([tile], length, audio_file, tmp, labels)
+                run_with_progress(cmd, length, job, 0.1 + 0.9 * i / len(tiles), 0.9 / len(tiles))
+                tmp.replace(project.exports_dir / name)
+            finally:
+                tmp.unlink(missing_ok=True)
+                audio_file.unlink(missing_ok=True)
+            files.append({'file': name, 'url': f'/api/projects/{project.id}/exports/{name}'})
     return {'files': files, 'length': round(length, 3)}
 
 
@@ -377,23 +392,24 @@ def export_audio_tracks(project: Project, job: Job, parts: list[Part], length: f
     now = datetime.now()
     project_name = project.read()['name']
     track_ids = list(dict.fromkeys(p.track_id for p in parts))
-    files = []
-    taken: set[str] = set()
+    files: list[dict[str, str]] = []
+    taken = existing(project)
     clipped = False
-    for i, track_id in enumerate(track_ids):
-        check_cancelled(job)
-        own = [p for p in parts if p.track_id == track_id]
-        audio = mix(own, length=length)
-        clipped = clipped or bool(len(audio) and np.abs(audio).max() > 1.0)
-        name = unique(file_name(project_name, 'wav', now, own[0].name), taken)
-        tmp = project.exports_dir / f'.{name}.tmp.wav'
-        try:
-            write_wav(tmp, audio)
-            tmp.replace(project.exports_dir / name)
-        finally:
-            tmp.unlink(missing_ok=True)
-        files.append({'file': name, 'url': f'/api/projects/{project.id}/exports/{name}'})
-        job.report(0.1 + 0.9 * (i + 1) / len(track_ids))
+    with dropped_if_cancelled(project, files):
+        for i, track_id in enumerate(track_ids):
+            check_cancelled(job)
+            own = [p for p in parts if p.track_id == track_id]
+            audio = mix(own, length=length)
+            clipped = clipped or bool(len(audio) and np.abs(audio).max() > 1.0)
+            name = unique(file_name(project_name, 'wav', now, own[0].name), taken)
+            tmp = project.exports_dir / f'.{name}.tmp.wav'
+            try:
+                write_wav(tmp, audio)
+                tmp.replace(project.exports_dir / name)
+            finally:
+                tmp.unlink(missing_ok=True)
+            files.append({'file': name, 'url': f'/api/projects/{project.id}/exports/{name}'})
+            job.report(0.1 + 0.9 * (i + 1) / len(track_ids))
     return {'files': files, 'length': round(length, 3), 'clipped': clipped}
 
 
@@ -407,13 +423,7 @@ def thumbnail(project: Project) -> Path | None:
     data = project.read()
     shots: list[tuple[Path, float]] = []
     for track in sorted(data['tracks'], key=lambda t: t['gridSlot']):
-        take = next((k for k in track['takes'] if k['id'] == track['activeTakeId']), None)
-        for c in sorted(take['clips'] if take else [], key=lambda c: c['start']):
-            source = clip_source(c, take['id'])
-            try:
-                info = project.take(source)
-            except NotFound:
-                continue
+        for c, source, info in sorted(project.pieces(track), key=lambda p: p[0]['start']):
             video = project.take_dir(source) / 'video.mp4'
             if info.get('status') == 'ready' and info.get('hasVideo') and video.is_file():
                 length = (clip_end(c, info.get('duration')) or c['start'] + 2.0) - c['start']
@@ -423,8 +433,23 @@ def thumbnail(project: Project) -> Path | None:
         return None
     key = hashlib.sha1(json.dumps([[str(p), round(t, 3)] for p, t in shots]).encode()).hexdigest()[:12]
     path = project.dir / f'thumbnail-{key}.jpg'
-    if path.is_file():
-        return path
+    with THUMB_LOCK:
+        if not path.is_file():
+            try:
+                make_thumbnail(shots, path)
+            except JobFailed:
+                return None
+    for old in project.dir.glob('thumbnail-*.jpg'):
+        if old != path:
+            old.unlink(missing_ok=True)
+    return path
+
+
+# Two tabs asking at once make the picture once.
+THUMB_LOCK = threading.Lock()
+
+
+def make_thumbnail(shots: list[tuple[Path, float]], path: Path) -> None:
     cols, rows = grid_layout(len(shots))
     w, h = THUMB_WIDTH // cols // 2 * 2, THUMB_HEIGHT // rows // 2 * 2
     inputs: list[str] = []
@@ -443,7 +468,3 @@ def thumbnail(project: Project) -> Path | None:
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
-    for old in project.dir.glob('thumbnail-*.jpg'):
-        if old != path:
-            old.unlink(missing_ok=True)
-    return path

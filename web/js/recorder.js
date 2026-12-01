@@ -1,6 +1,5 @@
 import { StreamUpload } from './uploader.js'
 import { barLength } from './music.js'
-import { Metronome } from './metronome.js'
 
 const MIME_TYPES = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
 // Scheduling a little ahead keeps the start of capture and playback exact.
@@ -36,8 +35,9 @@ export class TakeRecorder {
   }
 
   // `register(details)` creates the take on the server and resolves to its id; `send(takeId, part, at,
-  // blob)` uploads a piece. `onPlay(playAt, playFrom)` lets the caller start the tracks at the same
-  // moment: playback starts `preRoll` seconds before `from`, where the take begins.
+  // blob)` uploads a piece. `onPlay(playAt, playFrom, countIn)` lets the caller start the tracks and the
+  // click at the same moment: playback starts `preRoll` seconds before `from`, where the take begins,
+  // after `countIn` seconds of clicks.
   // With a `loop` (from `from` to `loop.end`), playback and the click go round it until stopped.
   async start(project, { from = 0, preRoll = 0, loop = null, onPlay = () => {}, register, send }) {
     const engine = this.engine
@@ -82,22 +82,13 @@ export class TakeRecorder {
     register(timing).then(takeId.resolve, takeId.reject)
     // Avoid an unhandled rejection if the take never registers; stop() reports it.
     this.takeId.catch(() => {})
-    const toContext = (t) => playAt + (t - playFrom)
-    if (countIn || project.click.enabled) {
-      this.metronome = new Metronome(engine, project, toContext, {
-        from: playFrom - countIn,
-        until: project.click.enabled ? Infinity : playFrom,
-        loop,
-      })
-    }
-    onPlay(playAt, playFrom)
+    onPlay(playAt, playFrom, countIn)
     // `punchAt` is the context time recording takes over, after the count-in and the pre-roll.
     return { playAt, countIn, punchAt: playAt + preRoll }
   }
 
   // Give up on a recording that couldn't start properly, freeing the microphone capture.
   abort() {
-    this.metronome?.stop()
     if (this.engine.capture) this.engine.stopCapture().catch(() => {})
     if (this.recorder?.state !== 'inactive') this.recorder?.stop()
   }
@@ -105,7 +96,6 @@ export class TakeRecorder {
   // Stop and wait until everything has been sent. Returns the take id and, if part of the recording
   // couldn't be sent, the error (what did arrive is still kept).
   async stop() {
-    this.metronome?.stop()
     await this.engine.stopCapture()
     await new Promise((resolve) => setTimeout(resolve, TAIL_MS))
     // A recorder whose camera or microphone went away has stopped by itself and won't say so again.

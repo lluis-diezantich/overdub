@@ -2,7 +2,7 @@ import { h } from './dom.js'
 
 let open = null
 
-export function closeMenu() {
+function closeMenu() {
   open?.remove()
   open = null
 }

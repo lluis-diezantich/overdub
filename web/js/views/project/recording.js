@@ -15,6 +15,8 @@ export function recordingPanel(ctx) {
   let speakers = false
   // Starting or stopping a recording, which R and Space mustn't overlap.
   let busy = false
+  // The page was left, perhaps while the camera was still opening.
+  let disposed = false
 
   const preview = h('video.preview', { muted: true, autoplay: true, playsInline: true })
   const meter = h('div.meter-fill')
@@ -34,9 +36,12 @@ export function recordingPanel(ctx) {
 
   async function openDevices() {
     try {
-      stream = await openStream()
+      const opened = await openStream()
+      if (disposed) return opened.getTracks().forEach((t) => t.stop())
+      stream = opened
       preview.srcObject = stream
       await engine.open(stream)
+      if (disposed) return engine.close()
       const input = checkInput(stream.getAudioTracks()[0]?.label)
       const output = checkOutput(await outputLabel())
       blocked = input.level === 'blocked' || output.level === 'blocked'
@@ -116,12 +121,13 @@ export function recordingPanel(ctx) {
       const loop = ctx.loop?.active ? { start: ctx.loop.start, end: ctx.loop.end } : null
       const from = loop ? loop.start : player.position
       recorder = new TakeRecorder(engine, stream)
-      const { playAt, punchAt } = await recorder.start(state.data, {
+      const { playAt, punchAt, countIn } = await recorder.start(state.data, {
         from,
         loop,
         preRoll: preRollFor(state.data, from),
         // The track being recorded plays during the pre-roll, then goes quiet where the take begins.
-        onPlay: (at, playFrom) => player.play(state.data, playFrom, { at, exclude: trackId, excludeFrom: from, loop }),
+        onPlay: (at, playFrom, countIn) =>
+          player.play(state.data, playFrom, { at, exclude: trackId, excludeFrom: from, loop, click: true, countIn }),
         register: (details) =>
           api
             .startTake(projectId, { trackId, ...details })
@@ -133,7 +139,7 @@ export function recordingPanel(ctx) {
             }),
         send: (takeId, part, at, blob) => api.appendPart(projectId, takeId, part, at, blob),
       })
-      ctx.setRecording({ trackId, playAt, punchAt, from, loop, countIn: state.data.click.countIn })
+      ctx.setRecording({ trackId, playAt, punchAt, from, loop, countIn: countIn > 0 })
       setIcon(recordButton, 'stop', 'Stop (Space)')
       recordButton.classList.add('on')
     } catch (e) {
@@ -197,8 +203,8 @@ export function recordingPanel(ctx) {
     toggle,
     stop,
     dispose() {
+      disposed = true
       navigator.mediaDevices.removeEventListener('devicechange', checkSpeakers)
-      recorder?.metronome?.stop()
       stream?.getTracks().forEach((t) => t.stop())
     },
   }

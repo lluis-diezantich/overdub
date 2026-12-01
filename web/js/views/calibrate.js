@@ -31,14 +31,19 @@ export async function calibrateView(root) {
 
   // Measuring with a device that adds its own delay would give a wrong result.
   let blocked = false
+  // The page was left, perhaps while the microphone was still opening.
+  let disposed = false
 
   async function run() {
     startButton.disabled = true
     result.replaceChildren()
     try {
       if (!stream) {
-        stream = await openStream({ video: false })
+        const opened = await openStream({ video: false })
+        if (disposed) return opened.getTracks().forEach((t) => t.stop())
+        stream = opened
         await engine.open(stream)
+        if (disposed) return engine.close()
         const input = checkInput(stream.getAudioTracks()[0]?.label)
         const output = checkOutput(await outputLabel())
         devices.replaceChildren(...[input, output].map((c) => h(`li.${c.level}`, c.message)))
@@ -113,6 +118,7 @@ export async function calibrateView(root) {
     ),
   )
   return () => {
+    disposed = true
     stream?.getTracks().forEach((t) => t.stop())
     engine.close()
   }

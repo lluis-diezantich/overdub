@@ -171,19 +171,12 @@ export async function projectView(root, projectId) {
     if (wasPlaying) player.play(state.data, t, playOptions())
   }
 
-  function toStart() {
-    wake()
-    if (ctx.recording) return
-    const wasPlaying = player.isPlaying
-    player.stop()
-    const start = ctx.loop?.active ? ctx.loop.start : 0
-    player.seek(start)
-    if (wasPlaying) player.play(state.data, start, playOptions())
-  }
+  const toStart = () => seek(ctx.loop?.active ? ctx.loop.start : 0)
 
   function setLoop(next) {
     wake()
     ctx.loop = next
+    bar.refreshExport()
     // The loop is drawn on the ruler; this is for tests and assistive tech.
     timeline.canvas.dataset.loop = next ? (next.active ? 'on' : 'off') : 'none'
     if (player.isPlaying && !ctx.recording) {
@@ -233,10 +226,7 @@ export async function projectView(root, projectId) {
     clock.textContent = formatTime(pos)
     const { bar: barNumber, beat } = barBeat(pos, state.data)
     where.textContent = `Bar ${barNumber}, beat ${beat}`
-    if (player.isPlaying) {
-      player.extend()
-      timeline.follow(pos)
-    }
+    if (player.isPlaying) timeline.follow(pos)
     timeline.draw()
     recorder.showProgress()
     if (player.isPlaying && !ctx.recording && !ctx.loop?.active && pos > projectLength(state.data) + 0.3) {
@@ -290,6 +280,7 @@ export async function projectView(root, projectId) {
       if (!watching.has(takeId)) return
       try {
         const info = await api.take(projectId, takeId)
+        if (!watching.has(takeId)) return
         state.setTakeInfo(takeId, info)
         if (info.status === 'ready' || info.status === 'error') {
           // Say so when a take turns out to have a problem, rather than only on its track.
@@ -307,59 +298,47 @@ export async function projectView(root, projectId) {
     poll()
   }
 
+  // `modifiers`: 'command' needs ⌘ (or Ctrl), 'none' (the default) needs neither, 'any' doesn't mind.
+  const SHORTCUTS = [
+    { keys: ['z'], modifiers: 'command', run: (e) => step(e.shiftKey ? 'redo' : 'undo') },
+    { keys: ['a'], modifiers: 'command', run: () => selectAll() },
+    { keys: ['c'], modifiers: 'command', noShift: true, editing: true, run: () => edits.copyPicked() },
+    { keys: ['v'], modifiers: 'command', noShift: true, editing: true, run: () => edits.paste() },
+    { keys: ['d'], modifiers: 'command', noShift: true, editing: true, run: () => edits.duplicatePicked() },
+    { keys: ['r'], editing: true, run: () => recorder.toggle() },
+    { keys: [' '], modifiers: 'any', run: () => (ctx.recording ? recorder.stop() : togglePlay()) },
+    { keys: ['t'], editing: true, run: () => edits.splitAtPlayhead() },
+    { keys: ['Delete', 'Backspace'], modifiers: 'any', editing: true, run: () => edits.deletePicked() },
+    { keys: ['l'], run: () => toggleLoop() },
+    { keys: ['Enter'], modifiers: 'any', run: () => toStart() },
+    { keys: ['z'], run: () => (timeline.fit(projectLength(state.data)), wake()) },
+    { keys: ['?'], modifiers: 'any', run: () => toggleShortcuts() },
+  ]
+
   function onKey(e) {
     // With the shortcuts list open, keys only close it.
     if (e.target.closest('dialog')) {
       if (e.key === '?') toggleShortcuts()
       return
     }
-    // Typing in a field keeps its own undo.
+    // Typing in a field keeps its own keys, undo included.
     if (e.target.closest('input, textarea')) return
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-      e.preventDefault()
-      return step(e.shiftKey ? 'redo' : 'undo')
-    }
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
-      e.preventDefault()
-      return selectAll()
-    }
-    const command = { c: edits.copyPicked, v: edits.paste, d: edits.duplicatePicked }[e.key.toLowerCase()]
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && command && !ctx.recording) {
-      e.preventDefault()
-      return command()
-    }
-    if (e.target.closest('select')) return
-    // Enter presses a focused button or menu item rather than going to the start.
+    const command = e.metaKey || e.ctrlKey
+    if (!command && e.target.closest('select')) return
+    // Enter and Space press a focused button or menu item instead.
     if (e.key === 'Enter' && e.target.closest('button, a, summary, [role=button], [role=menuitem]')) return
     if (e.key === ' ' && e.target.closest('[role=menuitem]')) return
-    const plain = !e.metaKey && !e.ctrlKey
-    if (e.key === 'r' && !ctx.recording && plain) {
-      e.preventDefault()
-      recorder.toggle()
-    } else if (e.key === ' ') {
-      e.preventDefault()
-      if (ctx.recording) recorder.stop()
-      else togglePlay()
-    } else if (e.key === 't' && plain && !ctx.recording) {
-      e.preventDefault()
-      edits.splitAtPlayhead()
-    } else if ((e.key === 'Delete' || e.key === 'Backspace') && !ctx.recording) {
-      e.preventDefault()
-      edits.deletePicked()
-    } else if (e.key === 'l' && plain) {
-      e.preventDefault()
-      toggleLoop()
-    } else if (e.key === 'Enter') {
-      e.preventDefault()
-      toStart()
-    } else if (e.key === 'z' && plain) {
-      e.preventDefault()
-      timeline.fit(projectLength(state.data))
-      wake()
-    } else if (e.key === '?') {
-      e.preventDefault()
-      toggleShortcuts()
-    }
+    const key = command ? e.key.toLowerCase() : e.key
+    const shortcut = SHORTCUTS.find(
+      (s) =>
+        s.keys.includes(key) &&
+        (s.modifiers === 'any' || (s.modifiers === 'command') === command) &&
+        !(s.noShift && e.shiftKey),
+    )
+    // Editing shortcuts wait until the recording is stopped.
+    if (!shortcut || (shortcut.editing && ctx.recording)) return
+    e.preventDefault()
+    shortcut.run(e)
   }
 
   root.replaceChildren(
@@ -405,6 +384,8 @@ export async function projectView(root, projectId) {
   return async () => {
     document.removeEventListener('keydown', onKey)
     window.removeEventListener('pagehide', onHide)
+    // Leaving while recording keeps the take, as stopping would.
+    if (ctx.recording) await recorder.stop()
     bar.dispose()
     watching.clear()
     cancelAnimationFrame(frame)

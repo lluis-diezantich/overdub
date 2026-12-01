@@ -175,7 +175,9 @@ class Handler(BaseHTTPRequestHandler):
                 project = store.create(obj(self._json_body(), 'project'))
                 self._json(201, project.payload())
             case ['api', 'projects', pid, 'duplicate']:
-                self._json(201, store.duplicate(pid).summary())
+                copy = store.duplicate(pid)
+                recording.resume_conversions(store, self.server.jobs, copy)
+                self._json(201, copy.summary())
             case ['api', 'projects', pid, 'discard']:
                 later = query.get('later', [''])[0] == '1'
                 self._json(200, {'discarded': store.discard_if_empty(pid, later)})
@@ -223,7 +225,8 @@ class Handler(BaseHTTPRequestHandler):
                 job = self.server.jobs.get(check_id(job_id, 'job id'))
                 if job is None or job.project_id != self.server.store.project(pid).id or job.kind != 'export':
                     raise NotFound(job_id)
-                self.server.jobs.cancel(job)
+                if self.server.jobs.cancel(job) and job.params.get('labelsDir'):
+                    shutil.rmtree(job.params['labelsDir'], ignore_errors=True)
                 self._json(200, job.public())
             case _:
                 return False
@@ -360,8 +363,14 @@ class Handler(BaseHTTPRequestHandler):
             for track_id, png in pngs.items():
                 (folder / f'{track_id}.png').write_bytes(png)
             params['labelsDir'] = str(folder)
-        target = kind + ('-separate' if separate else '') + ('-range' if 'range' in params else '')
+        span = params.get('range')
+        target = (
+            kind + ('-separate' if separate else '') + (f'-{span["start"]}-{span["end"]}' if span else '')
+        )
         job = self.server.jobs.submit('export', project.id, target, **params)
+        # The same export was already waiting or running: it has labels of its own.
+        if params.get('labelsDir') and job.params.get('labelsDir') != params['labelsDir']:
+            shutil.rmtree(params['labelsDir'], ignore_errors=True)
         return job.public()
 
     def _calibrate(self, query: Query) -> dict[str, Any]:

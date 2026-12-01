@@ -21,8 +21,6 @@ export function editable(project) {
   return out
 }
 
-export { newId }
-
 export function freeGridSlot(tracks) {
   const used = new Set(tracks.map((t) => t.gridSlot))
   for (let i = 0; i < 8; i++) if (!used.has(i)) return i
@@ -42,6 +40,8 @@ export function newTrack(tracks) {
   }
 }
 
+export const historyKey = (projectId) => `takestack.history.${projectId}`
+
 // Holds the open project and sends changes to the server one at a time, in order.
 export class ProjectState {
   constructor(project, onChange) {
@@ -55,7 +55,7 @@ export class ProjectState {
   // Undo history is kept in the browser, so it survives a reload. It only fits the project as it was
   // when stored: if the project has changed since (another window), it's dropped.
   get historyKey() {
-    return `takestack.history.${this.data.id}`
+    return historyKey(this.data.id)
   }
 
   restoreHistory() {
@@ -161,11 +161,6 @@ export class ProjectState {
       }
       throw e
     }
-  }
-
-  takeInfo(takeId) {
-    for (const track of this.data.tracks) for (const take of track.takes) if (take.id === takeId) return take.info
-    return null
   }
 
   // Only redraws when something changed: conversions are checked every second.

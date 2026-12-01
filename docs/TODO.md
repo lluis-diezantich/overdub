@@ -68,3 +68,27 @@ Nothing left; see Done.
 - **Undo survives a reload** (D48); unused takes are kept a week instead of going on the next open.
 - **Take problems show on the track** and as a notice when they happen (D49).
 - **Export can be cancelled, or cover only the loop** (D50).
+- ⚠️ **Second code review, 2026-12-01, fixed:**
+  - Leaving a project while recording now finishes the take.
+  - Leaving while the camera or microphone is still opening closes them again.
+  - Right-click Delete, Join and Split find the piece by its id when they run.
+  - Duplicating a project converts its unfinished takes; one still being recorded isn't copied.
+  - Exports:
+    - Cancelling separate tracks removes the files already made.
+    - A loop-only export of another stretch is its own job.
+    - Exports in the same minute get different names.
+    - A cancelled waiting export, or a repeated request, leaves no label files.
+  - After leaving the page, take checks and export progress stop.
+  - A restart during the count-in keeps it.
+  - A failed rename on the start page puts the name back.
+  - The project picture is made once at a time, and left out if ffmpeg can't make it.
+  - "Loop only" follows the loop, and says so if it has gone.
+  - Clean-ups:
+    - The recorder uses the player's click.
+    - The loop is scheduled only by its timer.
+    - Keys are a table of shortcuts.
+    - The track head deletes takes through the editing code.
+    - One "pieces of a track's take" helper on the server and the page helpers in the timeline.
+    - One rule for copying a take's files.
+    - Sync matching's limits are named.
+    - Unused code and CSS are removed.

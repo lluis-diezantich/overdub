@@ -113,8 +113,18 @@ def write_peaks(path: Path, mono: np.ndarray, sr: int = SR) -> None:
     tmp.replace(path)
 
 
+# Sync matching compares the first SYNC_WINDOW seconds of a take, looking SYNC_SEARCH either side.
+SYNC_WINDOW = 60.0
+SYNC_SEARCH = 0.5
+
+
 def find_offset(
-    capture: np.ndarray, ref: np.ndarray, sr: int, estimate: float, search: float = 0.5, window: float = 60.0
+    capture: np.ndarray,
+    ref: np.ndarray,
+    sr: int,
+    estimate: float,
+    search: float = SYNC_SEARCH,
+    window: float = SYNC_WINDOW,
 ) -> tuple[float, float]:
     """Find `lag` (seconds) so that ref[t + lag] matches capture[t], searching around `estimate`.
 
@@ -200,8 +210,8 @@ def convert_recording(project: Project, take_id: str, info: dict[str, Any], job:
     estimate = -float(info.get('mediaStart') or 0.0)
     shift, confidence, sync = estimate - base, 0.0, 'estimated'
     if a0 is not None:
-        # find_offset only looks at the first minute or so of the capture, at around `estimate`.
-        ref = decode(original, limit=estimate - a0 + 62.0)
+        # find_offset only needs the camera's sound up to the end of the stretch it compares.
+        ref = decode(original, limit=estimate - a0 + SYNC_WINDOW + 2 * SYNC_SEARCH + 1.0)
         lag, confidence = find_offset(capture, ref, SR, estimate - a0)
         if confidence >= MIN_SYNC_CONFIDENCE:
             shift, sync = (a0 - base) + lag, 'matched'

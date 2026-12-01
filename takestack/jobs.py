@@ -87,11 +87,14 @@ class Jobs:
     def get(self, job_id: str) -> Job | None:
         return self._jobs.get(job_id)
 
-    def cancel(self, job: Job) -> None:
-        """Stop a job: at once if it hasn't started, otherwise at its next check."""
+    def cancel(self, job: Job) -> bool:
+        """Stop a job: at once if it hasn't started, otherwise at its next check. Returns whether it was
+        dropped before starting, so its runner won't clean up after it."""
         job.cancelled = True
         if job.state == 'queued':
             job.state = 'cancelled'
+            return True
+        return False
 
     def start(self) -> threading.Thread:
         thread = threading.Thread(target=self._loop, name='jobs', daemon=True)

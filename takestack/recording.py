@@ -113,3 +113,14 @@ def recover(
             if finish(store, jobs, p.id, take_id):
                 finished.append(take_id)
     return finished
+
+
+def resume_conversions(store: Store, jobs: Jobs, project: Project | None = None) -> None:
+    """Start conversions again that were interrupted (a restart) or copied unfinished (a duplicate)."""
+    for p in [project] if project else store.projects():
+        for take_id in p.take_ids():
+            try:
+                if p.take(take_id).get('status') == 'processing':
+                    jobs.submit('convert', p.id, take_id)
+            except NotFound:
+                continue

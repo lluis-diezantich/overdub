@@ -223,9 +223,7 @@ input.card-name {
   margin-top: 20px;
 }
 
-.meta,
-.hint,
-.empty {
+.meta {
   color: var(--muted);
 }
 
@@ -381,19 +379,6 @@ input.card-name {
   font-variant-numeric: tabular-nums;
 }
 
-.timeline-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.timeline-tools .hint {
-  margin-left: 8px;
-  font-size: 0.85rem;
-}
-
 .timeline {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
@@ -490,11 +475,6 @@ input.card-name {
 
 button.small {
   padding: 3px 8px;
-  font-size: 0.8rem;
-}
-
-.take-status {
-  color: var(--muted);
   font-size: 0.8rem;
 }
 

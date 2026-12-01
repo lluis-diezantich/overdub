@@ -61,7 +61,9 @@ export class Player {
       gain.connect(this.engine.master)
       gains.set(track.id, gain)
     }
-    this.playing = { project, exclude, excludeFrom, loop, gains, sources: new Set(), segments: [] }
+    // Where and when it started, so a restart during the count-in keeps it.
+    const start = { from, at, countIn }
+    this.playing = { project, exclude, excludeFrom, loop, gains, sources: new Set(), segments: [], start }
     this.addSegment(firstSegment(from, at, loop))
     this.extend()
     if (click && (project.click.enabled || countIn)) {
@@ -146,7 +148,9 @@ export class Player {
   // Play again from where playback will be when the new start is heard, e.g. after an edit.
   restart(project, options) {
     if (!this.playing) return
+    const { start } = this.playing
     const at = this.engine.ctx.currentTime + START_DELAY
+    if (at < start.at) return this.play(project, start.from, { ...options, at: start.at, countIn: start.countIn })
     this.play(project, positionAt(this.playing.segments, at), { ...options, at })
   }
 
