@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from .jobs import Job, JobFailed
+from .jobs import Job, JobCancelled, JobFailed
 from .store import Project, Store
 
 log = logging.getLogger(__name__)
@@ -264,11 +264,12 @@ def convert_runner(store: Store):
                 changes = convert_recording(project, job.target, info, job)
             else:
                 changes = convert_import(project, job.target, info, job)
-        except JobFailed as e:
-            store.update_take(job.project_id, job.target, status='error', error=str(e))
-            raise
-        except Exception:
-            store.update_take(job.project_id, job.target, status='error', error='conversion failed')
+        except Exception as e:
+            # Deleted meanwhile (an empty project that was left): there's nothing to report.
+            if not project.take_dir(job.target).is_dir():
+                raise JobCancelled from None
+            error = str(e) if isinstance(e, JobFailed) else 'conversion failed'
+            store.update_take(job.project_id, job.target, status='error', error=error)
             raise
         store.update_take(job.project_id, job.target, status='ready', error=None, **changes)
 

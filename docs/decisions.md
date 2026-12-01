@@ -206,3 +206,7 @@ While an export runs, Cancel stops it (`DELETE /api/projects/<id>/export/<job>`)
 
 Each track head starts with a dot in the track's waveform colour (from its grid position, as the waveform and the volume knob). Dragging the dot up or down moves the track, with a line showing where it will go; it's a normal edit, so undo works. It changes only the order of the timeline lanes, not the video grid, whose order is set by dragging tiles (D37).
 
+## D52 — "Empty" means nothing on the tracks (2026-12-01, accepted, replaces the emptiness check of D45)
+
+A project counts as empty when none of its tracks has a take and no recording is in progress. Takes kept on disk only so that undo still works (D48), such as the recording of a deleted track, don't count, so a project whose recordings were all deleted is discarded on leaving like a new one. A conversion still running for a discarded project stops without reporting an error.
+

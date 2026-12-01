@@ -722,3 +722,21 @@ test('a track is moved by dragging its dot', async ({ page, request }) => {
   expect(names).toEqual(['Part 2', 'Part 3', 'Part 1'])
   await expect(page.locator('.heads .track-name').first()).toHaveValue('Part 2')
 })
+
+test('a project whose only track was deleted is not kept', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New project' }).click()
+  await page.getByLabel('Project name').fill('Gone soon')
+  await saving(page, () => page.getByLabel('Project name').press('Enter'))
+  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
+  await page.keyboard.press('r')
+  await page.waitForTimeout(1500)
+  const finished = page.waitForResponse((r) => r.url().endsWith('/finish'))
+  await page.keyboard.press(' ')
+  await finished
+  page.on('dialog', (d) => d.accept())
+  await saving(page, () => page.getByTitle('Delete track').click())
+  await page.getByRole('link', { name: '← Projects' }).click()
+  await expect(page.locator('section.projects')).toBeVisible()
+  await expect(page.getByText('Gone soon')).toHaveCount(0)
+})

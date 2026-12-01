@@ -428,20 +428,31 @@ class Store:
             return copy
 
     def discard_if_empty(self, project_id: str, later: bool = False) -> bool:
-        """Delete a project that has nothing recorded or imported, which isn't worth keeping. With `later`
+        """Delete a project with nothing on its tracks, which isn't worth keeping. With `later`
         (the tab was closed, or is reloading), it's only marked, and goes when the projects are next
         listed unless it's opened again first. Returns whether it was empty."""
         with self.lock:
             project = self.project(project_id)
             data = project.read()
-            imports = project.imports_dir.is_dir() and any(project.imports_dir.iterdir())
-            if any(t['takes'] for t in data['tracks']) or project.take_ids() or imports:
+            if any(t['takes'] for t in data['tracks']) or self._recording(project):
                 return False
             if later:
                 (project.dir / DISCARD_MARK).touch()
             else:
                 shutil.rmtree(project.dir)
             return True
+
+    @staticmethod
+    def _recording(project: Project) -> bool:
+        """Whether a recording is being made, which isn't on a track until it's finished. Takes kept only
+        so that undo still works (D48) don't count."""
+        for take_id in project.take_ids():
+            try:
+                if project.take(take_id).get('status') == 'recording':
+                    return True
+            except NotFound:
+                continue
+        return False
 
     def keep(self, project_id: str) -> None:
         """Opened again: no longer to be discarded."""

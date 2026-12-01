@@ -61,7 +61,7 @@ Nothing left; see Done.
 - **No count over the camera without a count-in** (D40).
 - **Pieces between tracks** (D43): drag up or down, ⌘C / ⌘V / ⌘D, and Copy, Duplicate, Paste in the piece menu.
 - **Start page** (D44): project cards with a picture of the video grid, details, and Rename, Duplicate, Delete.
-- **Empty projects aren't kept** (D45): leaving or closing a project with nothing recorded deletes it.
+- **Empty projects aren't kept** (D45, D52): leaving or closing a project with nothing on its tracks deletes it, also when its recordings were deleted.
 - **Device warnings** (D46): a small icon on the camera preview, with the details on hover; nothing pushes the page down any more.
 - **Click during playback and a count-in before it** (D47).
 - **Undo survives a reload** (D48); unused takes are kept a week instead of going on the next open.

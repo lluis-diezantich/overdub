@@ -219,3 +219,17 @@ def test_a_project_with_a_recording_is_never_discarded(client: Client, store: St
     assert client.json('POST', f'/api/projects/{pid}/discard')[1] == {'discarded': False}
     client.json('POST', f'/api/projects/{pid}/discard?later=1')
     assert len(client.json('GET', '/api/projects')[1]) == 1
+
+
+def test_a_project_whose_recordings_were_all_deleted_is_discarded(client: Client, store: Store) -> None:
+    project = create(client)
+    project, track_id = with_track(client, project)
+    pid = project['id']
+    tid = store.add_take(
+        pid, track_id, {'kind': 'recording', 'status': 'ready'}, {'start': 0.0, 'offset': 0.0, 'length': None}
+    )
+    project = client.json('GET', f'/api/projects/{pid}')[1]
+    # The track is deleted; its recording stays on disk for undo, but the project counts as empty.
+    client.json('PUT', f'/api/projects/{pid}', editable(project) | {'tracks': []})
+    assert store.project(pid).take_ids() == [tid]
+    assert client.json('POST', f'/api/projects/{pid}/discard')[1] == {'discarded': True}
