@@ -13,14 +13,12 @@ Nothing left; see Done.
 - **Click during playback,** not only while recording, and a count-in before playback.
 - **Undo history** is lost when the page reloads.
 - **Problems are hard to see:** "video sync estimated" and conversion errors only show in a tooltip or on the timeline.
-- **Layout jump:** the device warnings appear a moment after loading and push the page down.
 - **Export:** can't be cancelled, and can't export only a range (such as the loop).
 
 ## Visual UI
 
 - **Level meter:** peak hold and a clipping warning, to set the input level.
 - **Empty project:** a hint of what to do first ("Press R to record").
-- **Device warnings:** a small icon with details on hover instead of full-width bars.
 - **Track heads:** a colour dot matching the waveform; drag to reorder tracks.
 - **Ruler:** minutes:seconds alongside the bar numbers.
 
@@ -68,3 +66,4 @@ Nothing left; see Done.
 - **Pieces between tracks** (D43): drag up or down, ⌘C / ⌘V / ⌘D, and Copy, Duplicate, Paste in the piece menu.
 - **Start page** (D44): project cards with a picture of the video grid, details, and Rename, Duplicate, Delete.
 - **Empty projects aren't kept** (D45): leaving or closing a project with nothing recorded deletes it.
+- **Device warnings** (D46): a small icon on the camera preview, with the details on hover; nothing pushes the page down any more.

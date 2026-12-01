@@ -18,7 +18,10 @@ export function recordingPanel(ctx) {
 
   const preview = h('video.preview', { muted: true, autoplay: true, playsInline: true })
   const meter = h('div.meter-fill')
-  const deviceList = h('ul.devices')
+  // Device problems: a small icon over the camera preview, with the details on hover or focus.
+  const deviceList = h('ul.devices', { id: 'device-warnings', role: 'tooltip' })
+  const warningButton = h('button.warning-icon', { 'aria-describedby': 'device-warnings' })
+  const deviceStatus = h('div.device-status', { hidden: true }, warningButton, deviceList)
   // Over the camera preview while recording: the beats left before recording starts, then REC and the time.
   const badge = h('div.rec-badge', { hidden: true, role: 'status' })
   const recordButton = h('button.record.icon-button', { onclick: () => toggle(), disabled: true })
@@ -40,11 +43,9 @@ export function recordingPanel(ctx) {
       speakers = output.level === 'speakers'
       updateMonitor()
       navigator.mediaDevices.addEventListener('devicechange', checkSpeakers)
-      deviceList.replaceChildren(
-        ...[input, output].filter((c) => c.level !== 'ok').map((c) => h(`li.${c.level}`, c.message)),
-      )
+      const warnings = [input, output].filter((c) => c.level !== 'ok').map((c) => h(`li.${c.level}`, c.message))
       if (!ctx.settings.calibration) {
-        deviceList.append(
+        warnings.push(
           h(
             'li.unknown',
             'Not calibrated: new takes will be a little late. ',
@@ -52,15 +53,28 @@ export function recordingPanel(ctx) {
           ),
         )
       }
+      warn(warnings)
       recordButton.disabled = blocked
+      if (blocked) recordButton.title = [input, output].find((c) => c.level === 'blocked').message
     } catch (e) {
       recordButton.disabled = true
       const message =
         e.name === 'NotAllowedError'
           ? 'The camera or microphone is blocked. Allow them in the browser, then reload.'
           : `Couldn't open the camera and microphone: ${e.message}`
-      deviceList.replaceChildren(h('li.blocked', message))
+      warn([h('li.blocked', message)])
+      recordButton.title = message
     }
+  }
+
+  function warn(items) {
+    deviceList.replaceChildren(...items)
+    deviceStatus.hidden = !items.length
+    const level = items.some((li) => li.classList.contains('blocked')) ? 'blocked' : 'unknown'
+    deviceStatus.dataset.level = level
+    const label =
+      level === 'blocked' ? "Can't record: see why" : `${items.length} device note${items.length > 1 ? 's' : ''}`
+    setIcon(warningButton, 'warning', label)
   }
 
   // Unplugging the headphones moves the sound to the speakers.
@@ -81,7 +95,7 @@ export function recordingPanel(ctx) {
 
   function unavailable(message) {
     recordButton.title = message
-    deviceList.replaceChildren(h('li.unknown', message))
+    warn([h('li.unknown', message)])
   }
 
   async function toggle() {
@@ -173,10 +187,9 @@ export function recordingPanel(ctx) {
   }
 
   return {
-    camera: h('div.camera', preview, badge),
+    camera: h('div.camera', preview, badge, deviceStatus),
     showProgress,
     meter,
-    deviceList,
     recordButton,
     openDevices,
     unavailable,

@@ -621,3 +621,18 @@ test('the start page shows each project as a card: rename, duplicate, delete', a
   await page.getByRole('menuitem', { name: 'Delete' }).click()
   await expect(page.locator('.card', { hasText: 'Song copy' })).toHaveCount(0)
 })
+
+test('device notes sit behind a small icon on the camera', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 1)
+  await openTimeline(page, projectId)
+  const icon = page.locator('.device-status button')
+  await expect(icon).toBeVisible()
+  const notes = page.locator('.device-status .devices')
+  await expect(notes).toBeHidden()
+  await icon.hover()
+  await expect(notes).toBeVisible()
+  await expect(notes).toContainText('Not calibrated')
+  // The details stay open while moving onto them, so the link can be clicked.
+  await notes.getByRole('link', { name: 'Calibrate' }).click()
+  await expect(page).toHaveURL(/#\/calibrate/)
+})

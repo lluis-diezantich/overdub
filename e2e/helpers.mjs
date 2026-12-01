@@ -19,8 +19,8 @@ export function server(request, projectId) {
   return { project, tracks, clips }
 }
 
-// Open a project and get the timeline ready to click on: the device warnings (which push it down) have
-// appeared and it's in the middle of the screen.
+// Open a project and get the timeline ready to click on: the devices are open and it's in the middle
+// of the screen.
 export async function openTimeline(page, projectId) {
   await page.goto(`/#/project/${projectId}`)
   await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()

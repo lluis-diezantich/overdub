@@ -182,3 +182,7 @@ Projects are cards, newest first: a still of the project's video grid (one pictu
 
 A project with nothing recorded or imported is deleted when it's left: leaving it in the app deletes it at once (`POST /api/projects/<id>/discard`); closing or reloading the tab only marks it (`?later=1`, sent with `sendBeacon`), and it's deleted the next time the projects are listed unless it was opened again first, as a reload does. The server checks that the project really is empty (no takes in its tracks, no take folders, which includes a recording just started, and no imported files) before deleting or marking it; its name, tracks and settings go with it.
 
+## D46 — Device warnings are an icon on the camera preview (2026-12-01, accepted)
+
+Device problems (a microphone or output that may be wrong or isn't supported, no calibration, a blocked camera) no longer show as full-width bars under the video: a small warning icon in the camera preview's top-right corner shows the details on hover or keyboard focus, staying open while the pointer moves onto them so links can be used. It's red when recording is blocked (the Record button's tooltip then says why) and amber otherwise, and hidden when there's nothing to say. Since nothing appears above the timeline after loading, the page no longer jumps down.
+

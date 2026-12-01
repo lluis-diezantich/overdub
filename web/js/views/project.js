@@ -365,7 +365,6 @@ export async function projectView(root, projectId) {
           h('div.meter', recorder.meter),
           h('div.transport', h('div.time', clock, where), h('div.buttons', playButton, recorder.recordButton)),
         ),
-        recorder.deviceList,
       ),
       h(
         'div.timeline',

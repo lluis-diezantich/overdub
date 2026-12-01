@@ -299,27 +299,71 @@ input.card-name {
   background: var(--rec);
 }
 
-.devices {
-  list-style: none;
+.device-status {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+}
+
+.device-status .warning-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  margin: 10px 0 0;
+  border: none;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.6);
+  color: var(--warn);
+}
+
+.device-status[data-level='blocked'] .warning-icon {
+  color: var(--rec);
+}
+
+.device-status .warning-icon .icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* The details hang below the icon while it's hovered or focused; the gap above them keeps the hover. */
+.devices {
+  display: none;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: 320px;
+  margin: 0;
+  padding: 6px 0 0;
+  list-style: none;
+}
+
+.device-status:hover .devices,
+.device-status:focus-within .devices {
+  display: block;
 }
 
 .devices li {
-  padding: 6px 10px;
+  padding: 8px 10px;
   border-radius: 6px;
-  margin-top: 6px;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
+}
+
+.devices li + li {
+  margin-top: 4px;
 }
 
 .devices .blocked {
-  background: rgb(232 85 63 / 0.15);
   color: #f3a395;
+  border-color: rgb(232 85 63 / 0.5);
 }
 
 .devices .unknown,
 .devices .speakers {
-  background: rgb(227 176 75 / 0.12);
   color: var(--warn);
 }
 
@@ -545,11 +589,6 @@ button.toggle.solo.on {
   flex: 1 1 0;
   min-height: 0;
   aspect-ratio: auto;
-}
-
-.stage > .devices {
-  grid-column: 1 / -1;
-  margin: 0;
 }
 
 .time {
