@@ -592,3 +592,40 @@ test('unlooped time maps onto the loop each time round', () => {
   )
   assert.deepEqual(times, [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5])
 })
+
+test('deleting a version lets go of the recordings behind it, however deep', () => {
+  // O borrows from R1; V0 is a copy of O; V1 doesn't use O.
+  const track = {
+    activeTakeId: 'V1',
+    takes: [
+      {
+        id: 'O',
+        clips: [
+          { id: '1', start: 0 },
+          { id: '2', start: 4, take: 'R1' },
+        ],
+      },
+      { id: 'R1', clips: [{ id: '3', start: 4 }] },
+      { id: 'V0', clips: [{ id: '4', start: 0, take: 'O' }] },
+      { id: 'R2', clips: [{ id: '5', start: 0 }] },
+      { id: 'V1', clips: [{ id: '6', start: 0, take: 'R2' }] },
+    ],
+  }
+  dropTake(track, 'V0')
+  assert.deepEqual(
+    track.takes.map((k) => k.id),
+    ['R2', 'V1'],
+  )
+  assert.equal(track.activeTakeId, 'V1')
+})
+
+test('deleting the version shown shows its neighbour', () => {
+  const take = (id) => ({ id, clips: [{ id: `${id}1`, start: 0 }] })
+  const track = { activeTakeId: 'b', takes: [take('a'), take('b'), take('c')] }
+  dropTake(track, 'b')
+  assert.equal(track.activeTakeId, 'c')
+  dropTake(track, 'c')
+  assert.equal(track.activeTakeId, 'a')
+  dropTake(track, 'missing')
+  assert.equal(track.activeTakeId, 'a')
+})

@@ -12,7 +12,7 @@ import pytest
 
 from takestack.export import export_runner, file_name, grid_layout, mix, plan
 from takestack.jobs import Job, JobFailed, Jobs
-from takestack.media import SR, convert_runner, decode, write_wav
+from takestack.media import SR, convert_runner, decode, read_wav, write_wav
 from takestack.store import Project, Store
 
 from .conftest import Client
@@ -202,8 +202,10 @@ def test_labels_are_overlaid(client: Client, store: Store, jobs: Jobs, tmp_path:
         check=True,
     )
     label = 'data:image/png;base64,' + base64.b64encode(png.read_bytes()).decode()
-    bad = {'kind': 'video', 'labels': {track(0)['id']: 'data:image/png;base64,AAAA'}}
+    bad = {'kind': 'video', 'labels': {track(0)['id']: label, track(1)['id']: 'data:image/png;base64,AAAA'}}
     assert client.json('POST', f'/api/projects/{project.id}/export', bad)[0] == 400
+    # Nothing is left behind by a refused export.
+    assert not list((store.root / 'tmp').glob('labels-*'))
 
     body = {'kind': 'video', 'labels': {track(0)['id']: label}}
     code, public = client.json('POST', f'/api/projects/{project.id}/export', body)
@@ -321,3 +323,24 @@ def test_each_track_exports_as_its_own_wav(store: Store) -> None:
     assert np.allclose(bass[SR + f : -f], 0.5)
     assert np.allclose(keys[f : SR - f], -0.5)
     assert np.all(keys[SR:] == 0)
+
+
+def test_tracks_with_the_same_name_export_to_different_files(store: Store) -> None:
+    project = project_with(store, track(0, name='Vox!'), track(1, name='Vox?'))
+    ones = np.full(SR, 0.5, np.float32)
+    for i in range(2):
+        audio_take(store, project, track(i)['id'], ones, {'start': 0.0, 'offset': 0.0, 'length': None})
+    job = Job('j', 'export', project.id, 'audio-separate', {'format': 'audio', 'separate': True})
+    names = [f['file'] for f in export_runner(store)(job)['files']]
+    assert [n.rsplit(' - ', 1)[1] for n in names] == ['Vox.wav', 'Vox 2.wav']
+    assert all((project.exports_dir / n).is_file() for n in names)
+
+
+def test_wav_files_of_our_own_are_mapped_not_decoded(tmp_path: Path) -> None:
+    stereo = np.stack([np.linspace(-1, 1, SR, dtype=np.float32), np.zeros(SR, np.float32)], axis=1)
+    write_wav(tmp_path / 'a.wav', stereo)
+    mapped = read_wav(tmp_path / 'a.wav', 2)
+    assert isinstance(mapped, np.memmap)
+    assert np.array_equal(mapped, stereo)
+    # Asked for another layout, it falls back to ffmpeg.
+    assert read_wav(tmp_path / 'a.wav', 1).shape == (SR,)

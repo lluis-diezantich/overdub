@@ -2,7 +2,6 @@ import { api } from '../../api.js'
 import { h, toast } from '../../dom.js'
 import { checkInput, checkOutput, openStream, outputLabel } from '../../devices.js'
 import { setIcon } from '../../icons.js'
-import { newTrack } from '../../project-state.js'
 import { preRollFor, TakeRecorder } from '../../recorder.js'
 import { formatTime, secondsPerBeat } from '../../music.js'
 
@@ -14,6 +13,8 @@ export function recordingPanel(ctx) {
   let blocked = false
   // Hearing the microphone through the speakers would feed back into it.
   let speakers = false
+  // Starting or stopping a recording, which R and Space mustn't overlap.
+  let busy = false
 
   const preview = h('video.preview', { muted: true, autoplay: true, playsInline: true })
   const meter = h('div.meter-fill')
@@ -38,6 +39,7 @@ export function recordingPanel(ctx) {
       blocked = input.level === 'blocked' || output.level === 'blocked'
       speakers = output.level === 'speakers'
       updateMonitor()
+      navigator.mediaDevices.addEventListener('devicechange', checkSpeakers)
       deviceList.replaceChildren(
         ...[input, output].filter((c) => c.level !== 'ok').map((c) => h(`li.${c.level}`, c.message)),
       )
@@ -61,9 +63,20 @@ export function recordingPanel(ctx) {
     }
   }
 
+  // Unplugging the headphones moves the sound to the speakers.
+  async function checkSpeakers() {
+    speakers = checkOutput(await outputLabel()).level === 'speakers'
+    updateMonitor()
+  }
+
   function updateMonitor() {
     const { enabled, volume } = state.data.monitor
-    engine.setMonitor(Boolean(stream) && enabled && !speakers, volume)
+    const silent = !stream ? 'devices' : speakers ? 'speakers' : null
+    engine.setMonitor(enabled && !silent, volume)
+    if (silent !== ctx.monitorSilent) {
+      ctx.monitorSilent = silent
+      ctx.renderBar()
+    }
   }
 
   function unavailable(message) {
@@ -73,13 +86,14 @@ export function recordingPanel(ctx) {
 
   async function toggle() {
     if (ctx.recording) return stop()
-    if (!stream || blocked) return
+    if (busy || !stream || blocked) return
+    busy = true
+    recorder = null
     recordButton.disabled = true
     try {
       if (!state.data.tracks.some((t) => t.id === ctx.selectedTrack)) {
-        const track = newTrack(state.data.tracks)
-        if (track.gridSlot < 0) throw new Error('This project already has 8 tracks.')
-        await state.change((p) => p.tracks.push(track))
+        const track = await state.addTrack()
+        if (!track) throw new Error('This project already has 8 tracks.')
         ctx.select(track.id, 'only')
       }
       player.stop()
@@ -109,13 +123,17 @@ export function recordingPanel(ctx) {
       setIcon(recordButton, 'stop', 'Stop (Space)')
       recordButton.classList.add('on')
     } catch (e) {
+      if (!ctx.recording) recorder?.abort()
       toast(e.message, 'error')
     } finally {
+      busy = false
       recordButton.disabled = false
     }
   }
 
   async function stop() {
+    if (!ctx.recording) return
+    busy = true
     ctx.setRecording(null)
     setIcon(recordButton, 'record', 'Record (R)')
     recordButton.classList.remove('on')
@@ -136,6 +154,7 @@ export function recordingPanel(ctx) {
     } catch (e) {
       toast(`The take could not be saved: ${e.message}`, 'error')
     } finally {
+      busy = false
       recordButton.disabled = blocked
     }
   }
@@ -164,6 +183,7 @@ export function recordingPanel(ctx) {
     toggle,
     stop,
     dispose() {
+      navigator.mediaDevices.removeEventListener('devicechange', checkSpeakers)
       recorder?.metronome?.stop()
       stream?.getTracks().forEach((t) => t.stop())
     },

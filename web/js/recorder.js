@@ -95,15 +95,25 @@ export class TakeRecorder {
     return { playAt, countIn, punchAt: playAt + preRoll }
   }
 
+  // Give up on a recording that couldn't start properly, freeing the microphone capture.
+  abort() {
+    this.metronome?.stop()
+    if (this.engine.capture) this.engine.stopCapture().catch(() => {})
+    if (this.recorder?.state !== 'inactive') this.recorder?.stop()
+  }
+
   // Stop and wait until everything has been sent. Returns the take id and, if part of the recording
   // couldn't be sent, the error (what did arrive is still kept).
   async stop() {
     this.metronome?.stop()
     await this.engine.stopCapture()
     await new Promise((resolve) => setTimeout(resolve, TAIL_MS))
-    const stopped = new Promise((resolve) => (this.recorder.onstop = resolve))
-    this.recorder.stop()
-    await stopped
+    // A recorder whose camera or microphone went away has stopped by itself and won't say so again.
+    if (this.recorder.state !== 'inactive') {
+      const stopped = new Promise((resolve) => (this.recorder.onstop = resolve))
+      this.recorder.stop()
+      await stopped
+    }
     const takeId = await this.takeId
     let error = null
     for (const upload of [this.audio, this.video]) {

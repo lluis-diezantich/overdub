@@ -474,3 +474,23 @@ test('changing take while the loop plays is heard at once', async ({ page, reque
   expect(starts.some((t) => t >= 1.2 && t < 3)).toBe(true)
   await page.keyboard.press(' ')
 })
+
+test('a deleted track is no longer selected, and Enter presses a focused button', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 2)
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await openTimeline(page, projectId)
+  const heads = page.locator('.heads .track')
+  await heads.first().click()
+  await saving(page, () => heads.first().getByTitle('Delete track').click())
+  await expect(heads).toHaveCount(1)
+  await expect(page.locator('.heads .track.selected')).toHaveCount(0)
+  await page.keyboard.press('t')
+  expect(errors).toEqual([])
+
+  // Mute, focused with Tab, toggled by Enter.
+  const mute = heads.first().getByTitle('Mute')
+  await mute.focus()
+  await saving(page, () => page.keyboard.press('Enter'))
+  await expect(mute).toHaveAttribute('aria-pressed', 'true')
+})

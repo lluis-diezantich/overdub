@@ -27,3 +27,20 @@ export function toast(message, kind = 'info') {
   document.body.append(el)
   setTimeout(() => el.remove(), kind === 'error' ? 6000 : 3000)
 }
+
+// A render for `el` that waits while someone is typing in one of its fields or turning one of its knobs,
+// since redrawing would replace what they're using; it runs once they're done.
+export function renderWhenIdle(el, render) {
+  let pending = false
+  const busy = () =>
+    el.querySelector('.knob.active') ||
+    (el.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox])'))
+  const retry = () => setTimeout(() => pending && !busy() && run())
+  const run = () => {
+    pending = busy()
+    if (!pending) render()
+  }
+  el.addEventListener('focusout', retry)
+  el.addEventListener('pointerup', retry)
+  return run
+}

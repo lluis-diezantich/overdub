@@ -48,6 +48,8 @@ export async function projectView(root, projectId) {
     selectedTracks: new Set(firstTrack ? [firstTrack] : []),
     recording: null,
     loop: null,
+    // Why Monitor is on but can't be heard: 'devices' (not open yet), 'speakers', or null.
+    monitorSilent: 'devices',
     select,
     deselect,
     targets,
@@ -84,6 +86,7 @@ export async function projectView(root, projectId) {
   timeline.canvas.dataset.loop = 'none'
   ctx.timeline = timeline
   const bar = titleBar(ctx)
+  ctx.renderBar = () => bar.render()
   const tracks = trackList(ctx, edits)
   const recorder = recordingPanel(ctx)
 
@@ -93,6 +96,7 @@ export async function projectView(root, projectId) {
   // that's already selected keeps the selection as it is.
   function select(trackId, mode) {
     wake()
+    const before = [ctx.selectedTrack, ...ctx.selectedTracks].join()
     const selected = ctx.selectedTracks
     if (mode === 'toggle' && selected.has(trackId)) {
       selected.delete(trackId)
@@ -102,7 +106,8 @@ export async function projectView(root, projectId) {
       ctx.selectedTracks.add(trackId)
       ctx.selectedTrack = trackId
     }
-    tracks.render()
+    // Redrawing the track heads would take the focus from the control that was clicked.
+    if ([ctx.selectedTrack, ...ctx.selectedTracks].join() !== before) tracks.render()
   }
 
   function deselect(trackId) {
@@ -170,7 +175,8 @@ export async function projectView(root, projectId) {
     if (player.isPlaying && !ctx.recording) {
       const pos = player.currentPosition()
       const outside = next?.active && (pos < next.start || pos >= next.end)
-      player.play(state.data, outside ? next.start : pos, playOptions())
+      if (outside) player.play(state.data, next.start, playOptions())
+      else player.restart(state.data, playOptions())
     }
   }
 
@@ -181,15 +187,15 @@ export async function projectView(root, projectId) {
   // Recording started (with where it plays from) or stopped (null).
   function setRecording(recording) {
     wake()
+    const previous = ctx.recording
     ctx.recording = recording
     if (recording) {
       grid.render(state.data, recording.trackId)
       playButton.disabled = true
       return
     }
-    const startedFrom = player.playing?.from ?? player.position
     player.stop()
-    player.seek(startedFrom)
+    player.seek(previous?.from ?? player.position)
     playButton.disabled = false
     grid.render(state.data)
   }
@@ -238,9 +244,13 @@ export async function projectView(root, projectId) {
 
   function render() {
     wake()
+    // Tracks gone by deleting or undoing aren't selected any more.
+    const ids = new Set(state.data.tracks.map((t) => t.id))
+    for (const id of [...ctx.selectedTracks]) if (!ids.has(id)) deselect(id)
+    if (ctx.selectedTrack && !ids.has(ctx.selectedTrack)) ctx.selectedTrack = null
     const key = heardKey(state.data)
     if (player.isPlaying && !ctx.recording && key !== heard) {
-      player.play(state.data, player.currentPosition(), playOptions())
+      player.restart(state.data, playOptions())
     }
     heard = key
     for (const key of Object.keys(volumeOverrides)) delete volumeOverrides[key]
@@ -249,7 +259,10 @@ export async function projectView(root, projectId) {
     if (!ctx.recording) grid.render(state.data)
     player.updateMix(state.data)
     recorder.updateMonitor()
-    player.load(state.data)
+    // A take that just became ready can only be heard once its audio is loaded.
+    player.load(state.data).then((loaded) => {
+      if (loaded && player.isPlaying && !ctx.recording) player.restart(state.data, playOptions())
+    })
     timeline.loadPeaks(state.data)
     playButton.disabled = !state.data.tracks.some((t) => pieces(t).length) || Boolean(ctx.recording)
   }
@@ -273,11 +286,16 @@ export async function projectView(root, projectId) {
   }
 
   function onKey(e) {
+    // Typing in a field keeps its own undo.
+    if (e.target.closest('input, textarea')) return
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault()
       return step(e.shiftKey ? 'redo' : 'undo')
     }
-    if (e.target.closest('input, select, textarea')) return
+    if (e.target.closest('select')) return
+    // Enter presses a focused button or menu item rather than going to the start.
+    if (e.key === 'Enter' && e.target.closest('button, a, summary, [role=button], [role=menuitem]')) return
+    if (e.key === ' ' && e.target.closest('[role=menuitem]')) return
     const plain = !e.metaKey && !e.ctrlKey
     if (e.key === 'r' && !ctx.recording && plain) {
       e.preventDefault()

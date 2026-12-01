@@ -45,9 +45,12 @@ def probe(path: Path) -> dict[str, Any]:
     return json.loads(out)
 
 
-def decode(path: Path, channels: int = 1, sr: int = SR) -> np.ndarray:
-    """Decode the first audio stream to float32 samples, shape (n,) for mono or (n, channels)."""
+def decode(path: Path, channels: int = 1, sr: int = SR, limit: float | None = None) -> np.ndarray:
+    """Decode the first audio stream to float32 samples, shape (n,) for mono or (n, channels); with
+    `limit`, only its first `limit` seconds."""
     cmd = ['ffmpeg', '-v', 'error', '-i', str(path), '-vn', '-map', '0:a:0']
+    if limit is not None:
+        cmd += ['-t', f'{max(limit, 0.001):.3f}']
     out = run([*cmd, '-ac', str(channels), '-ar', str(sr), '-f', 'f32le', '-'])
     data = np.frombuffer(out, dtype='<f4')
     return data if channels == 1 else data.reshape(-1, channels)
@@ -67,12 +70,31 @@ def write_wav(path: Path, samples: np.ndarray, sr: int = SR) -> None:
     data = np.ascontiguousarray(samples, dtype='<f4')
     channels = 1 if data.ndim == 1 else data.shape[1]
     raw = data.tobytes()
+    if 36 + len(raw) > 0xFFFFFFFF:
+        raise JobFailed('too long for a WAV file (about 3 hours of stereo at most)')
     header = b'RIFF' + struct.pack('<I', 36 + len(raw)) + b'WAVE'
     header += b'fmt ' + struct.pack('<IHHIIHH', 16, 3, channels, sr, sr * channels * 4, channels * 4, 32)
     header += b'data' + struct.pack('<I', len(raw))
     tmp = path.with_name(f'.{path.name}.tmp')
     tmp.write_bytes(header + raw)
     tmp.replace(path)
+
+
+def read_wav(path: Path, channels: int, sr: int = SR) -> np.ndarray:
+    """A WAV written by write_wav, mapped from disk rather than read into memory; any other WAV is
+    decoded by ffmpeg."""
+    with path.open('rb') as f:
+        header = f.read(44)
+    ok = (
+        len(header) == 44
+        and header[:4] == b'RIFF'
+        and header[36:40] == b'data'
+        and struct.unpack('<HHI', header[20:28]) == (3, channels, sr)
+    )
+    if not ok:
+        return decode(path, channels, sr)
+    data = np.memmap(path, dtype='<f4', mode='r', offset=44)
+    return data if channels == 1 else data[: len(data) // channels * channels].reshape(-1, channels)
 
 
 def compute_peaks(mono: np.ndarray, sr: int = SR, rate: int = PEAKS_PER_SECOND) -> list[float]:
@@ -143,6 +165,13 @@ def stream_start(info: dict[str, Any], kind: str) -> float | None:
     return None
 
 
+def camera_file(folder: Path, info: dict[str, Any] | None = None) -> Path | None:
+    """The camera's file in a take's folder: the one conversion used, or else the first that isn't empty."""
+    if info and info.get('cameraFile'):
+        return folder / info['cameraFile']
+    return next((p for p in sorted(folder.glob('original.*')) if p.stat().st_size > 0), None)
+
+
 def convert_recording(project: Project, take_id: str, info: dict[str, Any], job: Job) -> dict[str, Any]:
     folder = project.take_dir(take_id)
     # Streamed recordings are raw samples; capture.wav is from before they were streamed.
@@ -155,7 +184,7 @@ def convert_recording(project: Project, take_id: str, info: dict[str, Any], job:
     write_peaks(folder / 'peaks.json', capture)
     job.report(0.2)
     changes: dict[str, Any] = {'duration': duration}
-    original = next((p for p in folder.glob('original.*') if p.stat().st_size > 0), None)
+    original = camera_file(folder)
     if not info.get('hasVideo') or original is None:
         # A recording cut short before any camera data arrived still keeps its sound.
         return {**changes, 'hasVideo': False}
@@ -171,7 +200,8 @@ def convert_recording(project: Project, take_id: str, info: dict[str, Any], job:
     estimate = -float(info.get('mediaStart') or 0.0)
     shift, confidence, sync = estimate - base, 0.0, 'estimated'
     if a0 is not None:
-        ref = decode(original)
+        # find_offset only looks at the first minute or so of the capture, at around `estimate`.
+        ref = decode(original, limit=estimate - a0 + 62.0)
         lag, confidence = find_offset(capture, ref, SR, estimate - a0)
         if confidence >= MIN_SYNC_CONFIDENCE:
             shift, sync = (a0 - base) + lag, 'matched'
@@ -189,7 +219,9 @@ def convert_recording(project: Project, take_id: str, info: dict[str, Any], job:
         ]
     )  # fmt: skip
     (folder / '.video.tmp.mp4').replace(folder / 'video.mp4')
-    changes.update(videoShift=shift, videoSync=sync, videoSyncConfidence=round(confidence, 3))
+    changes.update(
+        videoShift=shift, videoSync=sync, videoSyncConfidence=round(confidence, 3), cameraFile=original.name
+    )
     return changes
 
 
@@ -214,6 +246,9 @@ def convert_runner(store: Store):
     def convert(job: Job) -> None:
         project = store.project(job.project_id)
         info = project.take(job.target)
+        if info['kind'] not in ('recording', 'import'):
+            # A version has no files of its own; marking it as failed would only confuse.
+            raise JobFailed(f'nothing to convert in a take of kind {info["kind"]!r}')
         try:
             if info['kind'] == 'recording':
                 changes = convert_recording(project, job.target, info, job)

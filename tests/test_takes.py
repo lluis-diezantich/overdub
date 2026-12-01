@@ -9,8 +9,9 @@ import numpy as np
 import pytest
 
 from takestack import recording
-from takestack.jobs import Job, Jobs
-from takestack.store import Store
+from takestack.jobs import Job, JobFailed, Jobs
+from takestack.media import convert_runner
+from takestack.store import MAX_PASSES, Store
 
 from .conftest import Client, editable, plain, with_track
 
@@ -68,7 +69,7 @@ def test_new_take_is_placed_with_latency_correction(client: Client, project: dic
     _, project = client.json('PUT', f'/api/projects/{project["id"]}', body)
 
     # A one-bar count-in at 120 BPM: the first sample is 2 s before the timeline position 4.0.
-    project, take_id = new_take(client, project, recordStart=2.0, recordFrom=4.0)
+    project, take_id = new_take(client, project, seconds=3.0, recordStart=2.0, recordFrom=4.0)
     track = project['tracks'][0]
     assert track['activeTakeId'] == take_id
     [take] = track['takes']
@@ -287,7 +288,7 @@ def test_clip_validation_uses_the_take_length(client: Client, project: dict[str,
 
 
 def test_project_length_uses_active_takes(client: Client, project: dict[str, Any], store: Store) -> None:
-    project, tid = new_take(client, project, recordStart=1.0, recordFrom=2.0)
+    project, tid = new_take(client, project, seconds=3.0, recordStart=1.0, recordFrom=2.0)
     store.update_take(project['id'], tid, duration=30.0)
     [summary] = client.json('GET', '/api/projects')[1]
     # Starts at 2.0, skipping the first 1.0 s of a 30 s take.
@@ -496,3 +497,48 @@ def test_loop_recording_on_an_empty_track(client: Client, project: dict[str, Any
         [{'start': 0.0, 'offset': 0.0, 'length': 2.0, 'take': looped}],
         [{'start': 0.0, 'offset': 2.0, 'length': 2.0, 'take': looped}],
     ]
+
+
+@pytest.mark.parametrize('loop', [None, {'end': 6.0}])
+def test_a_recording_stopped_before_it_began_is_not_placed(
+    client: Client, project: dict[str, Any], store: Store, loop: dict[str, float] | None
+) -> None:
+    project, first = new_take(client, project)
+    pid = project['id']
+    track_id = project['tracks'][0]['id']
+    store.update_take(pid, first, status='ready', duration=6.0)
+    # Stopped 1 s into a 2 s pre-roll.
+    tid, out = record(client, pid, track_id, 1.0, recordStart=2.0, recordFrom=4.0, loop=loop)
+    track = out['project']['tracks'][0]
+    assert [k['id'] for k in track['takes']] == [first]
+    assert track['activeTakeId'] == first
+    assert store.project(pid).take(tid)['status'] == 'error'
+
+
+def test_finishing_a_recording_twice_places_it_once(
+    client: Client, project: dict[str, Any], store: Store
+) -> None:
+    project, tid = new_take(client, project)
+    info = store.project(project['id']).take(tid)
+    store.place_take(project['id'], project['tracks'][0]['id'], tid, info['placement'], 1.0)
+    [track] = store.project(project['id']).read()['tracks']
+    assert [k['id'] for k in track['takes']] == [tid]
+
+
+def test_a_long_loop_recording_keeps_the_last_times_round(client: Client, project: dict[str, Any]) -> None:
+    project, track_id = with_track(client, project)
+    _, out = record(client, project['id'], track_id, 60.0, loop={'end': 0.5})
+    takes = out['project']['tracks'][0]['takes']
+    assert len(takes) == 1 + MAX_PASSES
+    assert takes[-1]['clips'][0]['offset'] == pytest.approx(59.5)
+
+
+def test_a_version_is_never_converted(
+    client: Client, project: dict[str, Any], store: Store, jobs: Jobs
+) -> None:
+    project, track_id = with_track(client, project)
+    _, out = record(client, project['id'], track_id, 4.0, loop={'end': 2.0})
+    version = out['project']['tracks'][0]['activeTakeId']
+    job = Job('j', 'convert', project['id'], version, {})
+    with pytest.raises(JobFailed, match='nothing to convert'):
+        convert_runner(store)(job)

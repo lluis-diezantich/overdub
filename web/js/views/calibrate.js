@@ -29,6 +29,9 @@ export async function calibrateView(root) {
     ? `Saved delay: ${(saved.seconds * 1000).toFixed(1)} ms (${saved.browser}, measured ${formatDate(saved.measured)}).`
     : 'Not calibrated yet: new takes will be a little late.'
 
+  // Measuring with a device that adds its own delay would give a wrong result.
+  let blocked = false
+
   async function run() {
     startButton.disabled = true
     result.replaceChildren()
@@ -39,10 +42,11 @@ export async function calibrateView(root) {
         const input = checkInput(stream.getAudioTracks()[0]?.label)
         const output = checkOutput(await outputLabel())
         devices.replaceChildren(...[input, output].map((c) => h(`li.${c.level}`, c.message)))
-        if (input.level === 'blocked' || output.level === 'blocked') {
-          status.textContent = 'Change the audio device in the macOS sound settings, then reload the page.'
-          return
-        }
+        blocked = input.level === 'blocked' || output.level === 'blocked'
+      }
+      if (blocked) {
+        status.textContent = 'Change the audio device in the macOS sound settings, then reload the page.'
+        return
       }
       status.textContent = 'Listening… keep quiet until the clicks stop.'
       const times = calibrationTimes()

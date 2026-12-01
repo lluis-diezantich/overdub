@@ -84,12 +84,14 @@ export class Engine {
     else if (data.type === 'samples') {
       if (this.capture?.onSamples) this.capture.onSamples(data.samples)
       else this.capture?.chunks.push(data.samples)
-    } else if (data.type === 'done') this.capture?.resolve()
+    } else if (data.type === 'done' && data.from === this.capture?.frame) this.capture.resolve()
   }
 
   // Start capturing at a context time; returns the exact frame the capture starts on. With `onSamples`,
   // samples are handed over as they arrive instead of being kept.
   startCapture(time, { onSamples = null } = {}) {
+    // The worklet captures one thing at a time; a second start would take over the first one's samples.
+    if (this.capture) throw new Error('Still finishing the last recording.')
     const frame = Math.round(time * this.rate)
     let resolve
     const done = new Promise((r) => (resolve = r))

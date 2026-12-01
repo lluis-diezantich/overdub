@@ -12,6 +12,11 @@ export class History {
     this.future = []
   }
 
+  clear() {
+    this.past = []
+    this.future = []
+  }
+
   undo(current) {
     const snapshot = this.past.pop()
     if (snapshot) this.future.push(current)

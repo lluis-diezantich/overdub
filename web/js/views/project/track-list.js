@@ -1,10 +1,9 @@
 import { api } from '../../api.js'
-import { h, toast } from '../../dom.js'
+import { h, renderWhenIdle, toast } from '../../dom.js'
 import { icon, setIcon } from '../../icons.js'
 import { knob } from '../../knob.js'
 import { formatTime } from '../../music.js'
 import { activeTake, clipLength, pieces, sourceTake } from '../../playback.js'
-import { newTrack } from '../../project-state.js'
 import { dropTake, versions } from '../../takes.js'
 import { COLORS } from '../../timeline-view.js'
 
@@ -56,10 +55,13 @@ export function trackList(ctx, { deleteTrack }) {
   const sleeve = h('div.track-sleeve', addButton, importButton)
 
   async function addTrack() {
-    const track = newTrack(state.data.tracks)
-    if (track.gridSlot < 0) return toast('A project can have up to 8 tracks.', 'error')
-    await edit((d) => d.tracks.push(track))
-    ctx.select(track.id, 'only')
+    try {
+      const track = await state.addTrack()
+      if (!track) return toast('A project can have up to 8 tracks.', 'error')
+      ctx.select(track.id, 'only')
+    } catch (e) {
+      toast(e.message, 'error')
+    }
   }
 
   async function importFiles(files) {
@@ -68,12 +70,12 @@ export function trackList(ctx, { deleteTrack }) {
         toast(`"${file.name}" isn't an MP3, WAV, M4A or FLAC file.`, 'error')
         continue
       }
-      const track = { ...newTrack(state.data.tracks), name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) }
-      if (track.gridSlot < 0) return toast('A project can have up to 8 tracks.', 'error')
+      let track = null
       try {
         // Adding the track and importing into it are one step for undo.
-        const before = state.snapshot()
-        await state.change((d) => d.tracks.push(track), { record: false })
+        const before = await state.run(async () => state.snapshot())
+        track = await state.addTrack({ name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) }, { record: false })
+        if (!track) return toast('A project can have up to 8 tracks.', 'error')
         const takeId = await state.run(async () => {
           const res = await api.importAudio(projectId, track.id, file)
           state.set(res.project)
@@ -84,11 +86,17 @@ export function trackList(ctx, { deleteTrack }) {
         ctx.watch(takeId)
       } catch (e) {
         toast(`Couldn't import "${file.name}": ${e.message}`, 'error')
+        // Take the empty track away again, so undo goes back to before it.
+        if (track) {
+          await state
+            .change((d) => (d.tracks = d.tracks.filter((t) => t.id !== track.id)), { record: false })
+            .catch(() => {})
+        }
       }
     }
   }
 
-  function render() {
+  const render = renderWhenIdle(el, () => {
     const update = (track, mutate) => edit((d) => mutate(d.tracks.find((t) => t.id === track.id)))
     // Mute, solo and volume on a selected track change every selected track.
     const updateAll = (track, mutate) =>
@@ -159,12 +167,22 @@ export function trackList(ctx, { deleteTrack }) {
             }),
             { value: track.volume, max: 1.5, step: 0.02, color: COLORS[track.gridSlot % COLORS.length] },
           ),
-          h('button.small.danger.delete-track', { title: 'Delete track', onclick: () => deleteTrack(track) }, '×'),
+          h(
+            'button.small.danger.delete-track',
+            {
+              title: 'Delete track',
+              onclick: (e) => {
+                e.stopPropagation()
+                deleteTrack(track)
+              },
+            },
+            '×',
+          ),
         )
       }),
       sleeve,
     )
-  }
+  })
 
   // With several versions (from recording round a loop): which one plays, and deleting it.
   function versionPicker(track, update) {

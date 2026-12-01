@@ -79,6 +79,19 @@ export class ProjectState {
     })
   }
 
+  // Add a track, worked out in the save queue so quick adds don't pick the same grid position. Resolves
+  // to the track, or null if the project already has 8.
+  async addTrack(fields = {}, options = {}) {
+    let track = null
+    await this.change((d) => {
+      const t = { ...newTrack(d.tracks), ...fields }
+      if (t.gridSlot < 0) return
+      d.tracks.push(t)
+      track = t
+    }, options)
+    return track
+  }
+
   step(direction) {
     return this.run(async () => {
       const current = this.snapshot()
@@ -87,7 +100,7 @@ export class ProjectState {
       try {
         await this.save({ ...snapshot, revision: this.data.revision })
       } catch (e) {
-        this.history.restore(direction, snapshot)
+        if (e.cause?.status !== 409) this.history.restore(direction, snapshot)
         throw e
       }
       return true
@@ -100,6 +113,8 @@ export class ProjectState {
     } catch (e) {
       if (e.status === 409) {
         this.set(e.data.project)
+        // The steps recorded so far would undo the other window's changes too.
+        this.history.clear()
         throw new Error('The project was changed in another window, so it was reloaded.', { cause: e })
       }
       throw e
@@ -111,9 +126,16 @@ export class ProjectState {
     return null
   }
 
+  // Only redraws when something changed: conversions are checked every second.
   setTakeInfo(takeId, info) {
+    const next = { ...info, id: undefined }
+    let changed = false
     for (const track of this.data.tracks)
-      for (const take of track.takes) if (take.id === takeId) take.info = { ...info, id: undefined }
-    this.onChange(this.data)
+      for (const take of track.takes)
+        if (take.id === takeId && JSON.stringify(take.info) !== JSON.stringify(next)) {
+          take.info = next
+          changed = true
+        }
+    if (changed) this.onChange(this.data)
   }
 }

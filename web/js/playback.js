@@ -29,6 +29,11 @@ export function isAudible(track, tracks) {
   return !tracks.some((t) => t.solo) || track.solo
 }
 
+// A take with audio and video of its own, ready to load (a version only borrows other takes').
+export function hasOwnMedia(take) {
+  return take.info?.status === 'ready' && take.info.kind !== 'version'
+}
+
 export function activeTake(track) {
   return track.takes.find((k) => k.id === track.activeTakeId) ?? null
 }

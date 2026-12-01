@@ -57,7 +57,12 @@ export class ExportPanel {
   }
 
   async listFiles() {
-    const files = await api.exports(this.projectId)
+    let files
+    try {
+      files = await api.exports(this.projectId)
+    } catch (e) {
+      return this.files.replaceChildren(h('li', `Couldn't list earlier exports: ${e.message}`))
+    }
     this.files.replaceChildren(
       ...files.slice(0, 10).map((f) => h('li', h('a', { href: f.url, download: f.file }, f.file))),
     )

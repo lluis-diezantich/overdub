@@ -76,6 +76,10 @@ def finish(store: Store, jobs: Jobs, project_id: str, take_id: str) -> bool:
             store.update_take(project_id, take_id, status='error', error='the recording is empty')
             return True
         until = info['recordStart'] + duration - info['latency']
+        if until - info['placement']['start'] < MIN_SECONDS:
+            # Stopped during the count-in or pre-roll: nothing was recorded where the take would go.
+            store.update_take(project_id, take_id, status='error', error='stopped before recording began')
+            return True
         try:
             store.place_take(project_id, info['track'], take_id, info['placement'], until, info.get('loop'))
         except InvalidInput:

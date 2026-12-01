@@ -11,9 +11,15 @@ export function usedBy(track, takeId) {
   return track.takes.some((k) => k.id !== takeId && k.clips.some((c) => c.take === takeId))
 }
 
-// Recordings among `ids` that no piece uses any more go, rather than turning up as takes.
+// Recordings among `ids` that no piece uses any more go, rather than turning up as takes; and so on for
+// the recordings those borrowed from.
 export function dropUnused(track, ids) {
-  track.takes = track.takes.filter((k) => !ids.has(k.id) || usedBy(track, k.id))
+  let check = ids
+  while (check.size) {
+    const gone = track.takes.filter((k) => check.has(k.id) && !usedBy(track, k.id))
+    track.takes = track.takes.filter((k) => !gone.includes(k))
+    check = new Set(gone.flatMap((k) => [...sourcesOf(k)]))
+  }
 }
 
 export function sourcesOf(take) {
@@ -21,12 +27,16 @@ export function sourcesOf(take) {
 }
 
 // Delete one of the track's takes, with the recordings only it uses.
+// The one shown next is its neighbour among the versions.
 export function dropTake(track, takeId) {
   const take = track.takes.find((k) => k.id === takeId)
-  const sources = sourcesOf(take)
-  track.takes = track.takes.filter((k) => k.id !== takeId)
-  dropUnused(track, sources)
-  track.activeTakeId = versions(track).at(-1)?.id ?? null
+  if (!take) return
+  const index = versions(track).indexOf(take)
+  track.takes = track.takes.filter((k) => k !== take)
+  dropUnused(track, sourcesOf(take))
+  const left = versions(track)
+  if (track.activeTakeId === takeId)
+    track.activeTakeId = left[Math.min(Math.max(index, 0), left.length - 1)]?.id ?? null
 }
 
 // Remove one piece; the take goes when its last piece does.

@@ -315,8 +315,8 @@ class Handler(BaseHTTPRequestHandler):
         labels = obj(body.get('labels', {}), 'labels')
         if labels:
             # The page draws the track-name labels, so the export doesn't depend on ffmpeg's font support.
-            folder = store.root / 'tmp' / f'labels-{new_id()}'
-            folder.mkdir(parents=True)
+            # All checked before anything is written, so a bad one leaves no files behind.
+            pngs = {}
             for track_id, data in labels.items():
                 check_id(track_id, 'track id')
                 if not isinstance(data, str) or not data.startswith(PNG_DATA_URL):
@@ -327,6 +327,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise InvalidInput('labels must be PNG images') from None
                 if not png.startswith(b'\x89PNG\r\n\x1a\n'):
                     raise InvalidInput('labels must be PNG images')
+                pngs[track_id] = png
+            folder = store.root / 'tmp' / f'labels-{new_id()}'
+            folder.mkdir(parents=True)
+            for track_id, png in pngs.items():
                 (folder / f'{track_id}.png').write_bytes(png)
             params['labelsDir'] = str(folder)
         job = self.server.jobs.submit(
@@ -412,7 +416,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.close_connection:
             self.send_header('Connection', 'close')
         self.end_headers()
-        self.wfile.write(data)
+        if self.command != 'HEAD':
+            self.wfile.write(data)
 
     def _static(self, parts: list[str]) -> None:
         root = self.server.web_dir

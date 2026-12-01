@@ -1,5 +1,5 @@
 import { h } from './dom.js'
-import { clipEnd } from './playback.js'
+import { clipEnd, hasOwnMedia } from './playback.js'
 import { dragClip, hitClip, peakBetween, rulerTicks, scrollBy, timeToX, xToTime, zoomAt } from './timeline.js'
 import { dragLoop, hitLoop, makeLoop } from './loop.js'
 
@@ -75,7 +75,7 @@ export class TimelineView {
   loadPeaks(project) {
     for (const track of project.tracks) {
       for (const take of track.takes) {
-        if (take.info?.status !== 'ready' || take.info.kind === 'version' || this.peaks.has(take.id)) continue
+        if (!hasOwnMedia(take) || this.peaks.has(take.id)) continue
         this.peaks.set(take.id, null)
         fetch(this.peaksUrl(take.id))
           .then((res) => res.json())

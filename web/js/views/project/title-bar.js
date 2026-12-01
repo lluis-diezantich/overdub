@@ -1,4 +1,4 @@
-import { h } from '../../dom.js'
+import { h, renderWhenIdle } from '../../dom.js'
 import { ExportPanel } from '../../export-panel.js'
 import { icon, setIcon } from '../../icons.js'
 import { knob } from '../../knob.js'
@@ -64,7 +64,7 @@ export function titleBar(ctx) {
     edit(mutate)
   }
 
-  function render() {
+  const render = renderWhenIdle(settingsEl, () => {
     const p = state.data
     const field = (label, input) => h('label', h('span', label), input)
     settingsEl.replaceChildren(
@@ -113,7 +113,13 @@ export function titleBar(ctx) {
         'div.click-controls',
         toggle(
           'monitor',
-          p.monitor.enabled ? 'Monitor on: the microphone plays in the headphones' : 'Monitor off',
+          !p.monitor.enabled
+            ? 'Monitor off'
+            : ctx.monitorSilent === 'speakers'
+              ? 'Monitor on, but silent: the sound goes to the speakers, which would feed back'
+              : ctx.monitorSilent === 'devices'
+                ? 'Monitor on: heard once the microphone is open'
+                : 'Monitor on: the microphone plays in the headphones',
           p.monitor.enabled,
           () => edit((d) => (d.monitor.enabled = !d.monitor.enabled)),
         ),
@@ -161,7 +167,7 @@ export function titleBar(ctx) {
       exportMenu,
     )
     if (document.activeElement !== title) title.value = p.name
-  }
+  })
 
   return {
     el: h('header.bar.project-bar', h('a.link', { href: '#/' }, '← Projects'), title, settingsEl),

@@ -1,9 +1,11 @@
-import { isAudible, pieces } from './playback.js'
+import { hasOwnMedia, isAudible, pieces } from './playback.js'
 import { clipWindow, fadeLength } from './edits.js'
 import { firstSegment, nextSegment, positionAt } from './loop.js'
 
 const START_DELAY = 0.05
 const RAMP = 0.01
+// Stopping fades out over this long, so it doesn't click.
+const STOP_FADE = 0.015
 // Loop repeats are scheduled this far ahead.
 const LOOP_AHEAD = 1
 
@@ -18,18 +20,13 @@ export class Player {
     this.position = 0
   }
 
-  // Decode the audio of every ready take that isn't loaded yet. Versions have none of their own.
+  // Decode the audio of every ready take that isn't loaded yet.
+  // Resolves to whether anything new was loaded.
   load(project) {
     const jobs = []
     for (const track of project.tracks) {
       for (const take of track.takes) {
-        if (
-          take.info?.status !== 'ready' ||
-          take.info.kind === 'version' ||
-          this.buffers.has(take.id) ||
-          this.loading.has(take.id)
-        )
-          continue
+        if (!hasOwnMedia(take) || this.buffers.has(take.id) || this.loading.has(take.id)) continue
         const job = fetch(this.audioUrl(take.id))
           .then((res) => res.arrayBuffer())
           // An offline context can decode before the user has interacted with the page.
@@ -40,7 +37,7 @@ export class Player {
         jobs.push(job)
       }
     }
-    return Promise.allSettled(jobs)
+    return Promise.allSettled(jobs).then((results) => results.some((r) => r.status === 'fulfilled'))
   }
 
   get isPlaying() {
@@ -65,6 +62,8 @@ export class Player {
     this.playing = { project, exclude, excludeFrom, loop, gains, sources: new Set(), segments: [] }
     this.addSegment(firstSegment(from, at, loop))
     this.extend()
+    // A timer rather than the page's drawing, which stops in a background tab.
+    if (loop) this.playing.timer = setInterval(() => this.extend(), 250)
   }
 
   addSegment(segment) {
@@ -117,12 +116,28 @@ export class Player {
   stop() {
     if (!this.playing) return
     this.position = this.currentPosition()
+    const now = this.engine.ctx.currentTime
+    const end = now + STOP_FADE
+    const gains = [...this.playing.gains.values()]
+    for (const gain of gains) {
+      gain.gain.cancelScheduledValues(now)
+      gain.gain.setValueAtTime(gain.gain.value, now)
+      gain.gain.linearRampToValueAtTime(0, end)
+    }
     for (const src of this.playing.sources) {
       src.onended = null
-      src.stop()
+      src.stop(end)
     }
-    for (const gain of this.playing.gains.values()) gain.disconnect()
+    setTimeout(() => gains.forEach((g) => g.disconnect()), (STOP_FADE + 0.05) * 1000)
+    clearInterval(this.playing.timer)
     this.playing = null
+  }
+
+  // Play again from where playback will be when the new start is heard, e.g. after an edit.
+  restart(project, options) {
+    if (!this.playing) return
+    const at = this.engine.ctx.currentTime + START_DELAY
+    this.play(project, positionAt(this.playing.segments, at), { ...options, at })
   }
 
   seek(position) {

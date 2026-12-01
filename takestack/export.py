@@ -5,6 +5,7 @@ import math
 import re
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +14,7 @@ from typing import Any
 import numpy as np
 
 from .jobs import Job, JobFailed
-from .media import PREVIEW_FPS, SR, align_filter, decode, write_wav
+from .media import PREVIEW_FPS, SR, align_filter, camera_file, read_wav, write_wav
 from .store import NotFound, Project, Store, clip_end, clip_source
 
 log = logging.getLogger(__name__)
@@ -92,12 +93,12 @@ def mix(parts: list[Part], sr: int = SR, length: float | None = None) -> np.ndar
         length = max((p.start + p.length for p in parts), default=0.0)
     out = np.zeros((math.ceil(length * sr), 2), dtype=np.float32)
     for part in parts:
-        # Like the browser, a mono take plays at full level on both sides (ffmpeg's own upmix is 3 dB lower).
-        audio = decode(part.folder / 'audio.wav', channels=part.info.get('channels', 1), sr=sr)
-        if audio.ndim == 1:
-            audio = np.repeat(audio[:, None], 2, axis=1)
+        audio = read_wav(part.folder / 'audio.wav', part.info.get('channels', 1), sr)
         first = round(part.clip['offset'] * sr)
-        src = audio[first : first + round(part.length * sr)] * part.volume
+        src = np.asarray(audio[first : first + round(part.length * sr)], dtype=np.float32) * part.volume
+        # Like the browser, a mono take plays at full level on both sides (ffmpeg's own upmix is 3 dB lower).
+        if src.ndim == 1:
+            src = np.repeat(src[:, None], 2, axis=1)
         fade = min(round(FADE * sr), len(src) // 2)
         if fade:
             ramp = np.linspace(0, 1, fade, endpoint=False, dtype=np.float32)[:, None]
@@ -139,9 +140,11 @@ def video_tiles(parts: list[Part]) -> list[Tile]:
     return sorted(tiles.values(), key=lambda t: t.parts[0].grid_slot)
 
 
-def segment_filter(part: Part, size: tuple[int, int], lead: float, hold: float, shift_to_start: bool) -> str:
+def segment_filter(part: Part, size: tuple[int, int], lead: float, shift_to_start: bool) -> str:
     """One piece of a tile: its stretch of the recording, cropped to fill, holding its first frame for
-    `lead` seconds before and its last frame for `hold` seconds after, dimmed while holding."""
+    `lead` seconds before and its last frame from then on (the next piece is laid over it), dimmed while
+    holding. Holding for ever also covers a piece too short to have a frame of its own, and a camera
+    file that ends early."""
     w, h = size
     start, end, offset = part.start, part.start + part.length, part.clip['offset']
     chain = [
@@ -151,7 +154,7 @@ def segment_filter(part: Part, size: tuple[int, int], lead: float, hold: float, 
         f'scale={w}:{h}:force_original_aspect_ratio=increase',
         f'crop={w}:{h}',
         'setsar=1',
-        f'tpad=start_duration={lead:.6f}:start_mode=clone:stop_duration={hold:.6f}:stop_mode=clone',
+        f'tpad=start_duration={lead:.6f}:start_mode=clone:stop=-1:stop_mode=clone',
     ]
     if shift_to_start:
         chain.append(f'setpts=PTS+{start:.6f}/TB')
@@ -182,11 +185,12 @@ def video_command(
     for i, tile in enumerate(tiles):
         x, y = (i % cols) * tile_w + pad, (i // cols) * tile_h + pad
         for j, part in enumerate(tile.parts):
-            inputs += ['-i', str(next(part.folder.glob('original.*')))]
-            following = tile.parts[j + 1].start if j + 1 < len(tile.parts) else length
-            hold = max(0.0, following - (part.start + part.length))
+            camera = camera_file(part.folder, part.info)
+            if camera is None or not camera.is_file():
+                raise JobFailed(f'the camera file of "{part.name}" is missing')
+            inputs += ['-i', str(camera)]
             lead = part.start if j == 0 else 0.0
-            filters.append(f'[{n}:v]{segment_filter(part, size, lead, hold, j > 0)}[s{n}]')
+            filters.append(f'[{n}:v]{segment_filter(part, size, lead, j > 0)}[s{n}]')
             filters.append(f'[{last}][s{n}]overlay=x={x}:y={y}:eof_action=pass[o{n}]')
             last = f'o{n}'
             n += 1
@@ -211,13 +215,17 @@ def video_command(
 
 
 def run_with_progress(cmd: list[str], length: float, job: Job, done: float, todo: float) -> None:
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    assert proc.stdout is not None
-    for line in proc.stdout:
-        if line.startswith('out_time_us=') and line.strip() != 'out_time_us=N/A' and length > 0:
-            seconds = int(line.split('=', 1)[1]) / 1e6
-            job.report(done + todo * min(1.0, seconds / length))
-    _, err = proc.communicate()
+    # Errors go to a file: a pipe that's only read at the end can fill up and stop ffmpeg.
+    with tempfile.TemporaryFile('w+') as errors:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errors, text=True)
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if line.startswith('out_time_us=') and line.strip() != 'out_time_us=N/A' and length > 0:
+                seconds = int(line.split('=', 1)[1]) / 1e6
+                job.report(done + todo * min(1.0, seconds / length))
+        proc.wait()
+        errors.seek(0)
+        err = errors.read()
     if proc.returncode != 0:
         log.error('export failed: %s\n%s', ' '.join(cmd), err[-3000:])
         raise JobFailed('the video could not be made (see the server log)')
@@ -232,6 +240,17 @@ def file_name(project_name: str, ext: str, now: datetime | None = None, track: s
     when = (now or datetime.now()).strftime('%Y-%m-%d %H-%M')
     suffix = f' - {safe_name(track, 40) or "track"}' if track is not None else ''
     return f'{stem} {when}{suffix}.{ext}'
+
+
+def unique(name: str, taken: set[str]) -> str:
+    """`name`, or with " 2", " 3"… before its extension if it's already in `taken` (which it's added to)."""
+    stem, ext = name.rsplit('.', 1)
+    out, n = name, 1
+    while out in taken:
+        n += 1
+        out = f'{stem} {n}.{ext}'
+    taken.add(out)
+    return out
 
 
 def export_runner(store: Store):
@@ -304,9 +323,10 @@ def export_tracks(
     now = datetime.now()
     project_name = project.read()['name']
     files = []
+    taken: set[str] = set()
     for i, tile in enumerate(tiles):
         own = [p for p in parts if p.track_id == tile.track_id]
-        name = file_name(project_name, 'mp4', now, own[0].name)
+        name = unique(file_name(project_name, 'mp4', now, own[0].name), taken)
         tmp = project.exports_dir / f'.{name}.tmp.mp4'
         audio_file = project.exports_dir / f'.track-{tile.track_id}.wav'
         label = labels_dir / f'{tile.track_id}.png' if labels_dir else None
@@ -329,12 +349,13 @@ def export_audio_tracks(project: Project, job: Job, parts: list[Part], length: f
     project_name = project.read()['name']
     track_ids = list(dict.fromkeys(p.track_id for p in parts))
     files = []
+    taken: set[str] = set()
     clipped = False
     for i, track_id in enumerate(track_ids):
         own = [p for p in parts if p.track_id == track_id]
         audio = mix(own, length=length)
         clipped = clipped or bool(len(audio) and np.abs(audio).max() > 1.0)
-        name = file_name(project_name, 'wav', now, own[0].name)
+        name = unique(file_name(project_name, 'wav', now, own[0].name), taken)
         tmp = project.exports_dir / f'.{name}.tmp.wav'
         try:
             write_wav(tmp, audio)

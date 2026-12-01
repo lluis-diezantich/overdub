@@ -6,7 +6,7 @@ Suggested next: the level meter, the empty-project hint and the shortcuts overla
 
 ## Code
 
-Nothing left; see Done.
+- **Video export decodes each piece's recording from its start:** a piece 40 minutes into a take decodes those 40 minutes first. Seeking (`-ss` before the input) would help little, because Chrome's camera files have no index to seek with, and it's easy to get the timing wrong; worth it only if long, heavily edited takes export too slowly.
 
 ## Behaviour
 
@@ -50,3 +50,19 @@ Nothing left; see Done.
 - **Pre-roll** when recording (D35), a **count and REC badge** on the camera preview (D36), and **grid order** by dragging tiles (D37).
 - **Monitor:** hear yourself in the headphones (D38): a headphones button and volume knob next to the click.
 - **Alternative takes by recording round the loop** (D39): one take each time round, picked with ‹ › in the track head.
+- ⚠️ **Bugs from the code review of 2026-12-01, fixed:** stopping during the pre-roll broke saving (now such a recording isn't placed); a long loop recording made too many takes (the last 50 times round are kept); a recording finished twice was placed twice; separate-track exports with the same track name overwrote each other; R pressed twice started two recordings; Stop hung if the camera or microphone went away; undo after a "changed in another window" reload overwrote the other window; a deleted track stayed selected; deleting a take could bring back a hidden recording, and jumped to the last version; the loop's playback stopped in a background tab; Monitor kept playing after the headphones were unplugged, and said "on" when nothing played; the track list redrew every second while a take converted; Cmd+Z in a text field undid the project, and Enter on a button went to the start; a take that finished converting while playing stayed silent; calibration's "Try again" skipped the device check; the playhead didn't go back to the loop's start after a loop recording; a failed import left an empty track. Also: one "has its own media" check, no unused metronome option, take lengths read once in place_take.
+- **Rest of the code review of 2026-12-01:**
+  - Redraws wait while a name is being typed or a knob turned.
+  - Restarting playback after a change starts where playback will be (no repeated 50 ms), and stopping fades out over 15 ms.
+  - Video export:
+    - ffmpeg's errors go to a file, so a long error output can't hang the export.
+    - Exports over the WAV size limit stop with a clear message.
+    - A tile holds its last frame until the next piece, even after a piece too short to have a frame of its own.
+    - The camera file chosen by conversion is the one exported.
+  - Export and conversion speed: audio is read straight from disk instead of decoded again for each piece, and sync matching decodes only the camera audio's first minute or so.
+  - Server: HEAD requests get no body; a refused export leaves no label files; a convert job for a version is refused.
+  - The page:
+    - A second capture can't take over the first's samples.
+    - Adding tracks quickly gives each its own grid position.
+    - Renaming a project doesn't run the clean-up.
+    - The export file list shows its errors.

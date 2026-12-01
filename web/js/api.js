@@ -25,7 +25,9 @@ export const api = {
   saveCalibration: (calibration) => call('PUT', '/api/calibration', calibration),
   projects: () => call('GET', '/api/projects'),
   createProject: (body) => call('POST', '/api/projects', body),
+  // Opening also finishes abandoned recordings and removes unused take files (D6); reading doesn't.
   openProject: (id) => call('POST', `${p(id)}/open`),
+  project: (id) => call('GET', p(id)),
   saveProject: (id, body) => call('PUT', p(id), body),
   deleteProject: (id) => call('DELETE', p(id)),
   startTake: (id, body) => call('POST', `${p(id)}/takes`, body),

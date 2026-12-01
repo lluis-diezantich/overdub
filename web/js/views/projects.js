@@ -17,7 +17,7 @@ export async function projectsView(root) {
   const rename = async (p) => {
     const name = prompt('New name', p.name)
     if (!name?.trim()) return
-    const project = await api.openProject(p.id)
+    const project = await api.project(p.id)
     const { editable } = await import('../project-state.js')
     await api.saveProject(p.id, { ...editable(project), name })
     projectsView(root)

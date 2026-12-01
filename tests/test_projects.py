@@ -155,3 +155,10 @@ def test_calibration_kept_per_browser_is_carried_over(store: Store) -> None:
 
 def test_status_reports_ffmpeg(client: Client) -> None:
     assert client.json('GET', '/api/status') == (200, {'ffmpeg': True})
+
+
+def test_head_requests_get_no_body(client: Client) -> None:
+    code, body, headers = client.request('HEAD', '/api/projects')
+    assert code == 200
+    assert body == b''
+    assert int(headers['Content-Length']) > 0
