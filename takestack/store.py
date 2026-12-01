@@ -27,6 +27,8 @@ STALE_AFTER = timedelta(days=1)
 DEFAULT_PRE_ROLL = 1
 DEFAULT_CLICK = {'enabled': True, 'volume': 0.7, 'countIn': False}
 DEFAULT_MONITOR = {'enabled': False, 'volume': 0.8}
+# Stopping a loop recording this soon before the end of a time round still counts it as whole.
+PASS_SLACK = 0.05
 
 
 class NotFound(Exception):
@@ -464,12 +466,14 @@ class Store:
         take_id: str,
         first_clip: dict[str, Any],
         until: float | None = None,
+        loop: dict[str, float] | None = None,
     ) -> None:
         """Put a take on a track.
 
         With `until` (where the recording ends on the timeline) and a take already on the track, the
         recording is added to that take as a piece, replacing whatever it covers. Otherwise it becomes
-        the track's take.
+        the track's take. With a `loop` and at least one whole time round it, each time round becomes a
+        version of the track instead (see _loop_versions).
         """
         with self.lock:
             project = self.project(project_id)
@@ -479,13 +483,20 @@ class Store:
                 raise InvalidInput('unknown track')
             track['takes'].append({'id': take_id, 'clips': [{**first_clip, 'id': new_id()}]})
             base = next((k for k in track['takes'] if k['id'] == track['activeTakeId']), None)
-            if base is not None and until is not None and until > first_clip['start']:
 
-                def end_of(c: dict[str, Any]) -> float:
-                    duration = project.take(clip_source(c, base['id'])).get('duration')
-                    end = clip_end(c, duration)
-                    return math.inf if end is None else end
+            def end_of(c: dict[str, Any]) -> float:
+                duration = project.take(clip_source(c, base['id'])).get('duration')
+                end = clip_end(c, duration)
+                return math.inf if end is None else end
 
+            passes = 0
+            if loop is not None and until is not None:
+                passes = math.floor((until - loop['start'] + PASS_SLACK) / (loop['end'] - loop['start']))
+            if passes:
+                self._loop_versions(project, track, take_id, base, end_of, first_clip, loop, passes)
+            elif base is not None and until is not None and until > first_clip['start']:
+                if loop is not None:
+                    until = min(until, loop['end'])
                 length = round(until - first_clip['start'], 6)
                 piece = {**first_clip, 'length': length, 'take': take_id, 'id': new_id()}
                 kept = cut_out(with_ids(base['id'], base['clips']), end_of, first_clip['start'], until)
@@ -495,6 +506,43 @@ class Store:
             data['revision'] += 1
             data['updated'] = now()
             project.write(data)
+
+    def _loop_versions(
+        self,
+        project: Project,
+        track: dict[str, Any],
+        take_id: str,
+        base: dict[str, Any] | None,
+        end_of: Callable[[dict[str, Any]], float],
+        first_clip: dict[str, Any],
+        loop: dict[str, float],
+        passes: int,
+    ) -> None:
+        """Make a version of the track for each time round the loop: its take, with the loop's stretch
+        taken from that time round. The last one is used. A version is a take with no recording of its
+        own; the take it copies becomes a hidden source, with a copy of it as the version it was."""
+        start, end = loop['start'], loop['end']
+        length = round(end - start, 6)
+        outside: list[dict[str, Any]] = []
+        if base is not None:
+            clips = [{**c, 'take': clip_source(c, base['id'])} for c in with_ids(base['id'], base['clips'])]
+            outside = cut_out(clips, end_of, start, end)
+            if any(not c.get('take') for c in base['clips']):
+                copy = self.create_take(project.id, {'kind': 'version', 'status': 'ready', 'duration': None})
+                at = track['takes'].index(base) + 1
+                track['takes'].insert(at, {'id': copy, 'clips': [{**c, 'id': new_id()} for c in clips]})
+        for i in range(passes):
+            version = self.create_take(project.id, {'kind': 'version', 'status': 'ready', 'duration': None})
+            piece = {
+                **first_clip,
+                'offset': round(first_clip['offset'] + i * length, 6),
+                'length': length,
+                'take': take_id,
+                'id': new_id(),
+            }
+            kept = [{**c, 'id': new_id()} for c in outside]
+            track['takes'].append({'id': version, 'clips': sorted([*kept, piece], key=lambda c: c['start'])})
+            track['activeTakeId'] = version
 
     def update_take(self, project_id: str, take_id: str, **changes: Any) -> dict[str, Any]:
         with self.lock:

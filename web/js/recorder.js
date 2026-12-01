@@ -38,7 +38,8 @@ export class TakeRecorder {
   // `register(details)` creates the take on the server and resolves to its id; `send(takeId, part, at,
   // blob)` uploads a piece. `onPlay(playAt, playFrom)` lets the caller start the tracks at the same
   // moment: playback starts `preRoll` seconds before `from`, where the take begins.
-  async start(project, { from = 0, preRoll = 0, onPlay = () => {}, register, send }) {
+  // With a `loop` (from `from` to `loop.end`), playback and the click go round it until stopped.
+  async start(project, { from = 0, preRoll = 0, loop = null, onPlay = () => {}, register, send }) {
     const engine = this.engine
     const mimeType = pickMimeType()
     this.hasVideo = this.stream.getVideoTracks().length > 0
@@ -76,6 +77,7 @@ export class TakeRecorder {
       hasVideo: this.hasVideo,
       mimeType: this.recorder.mimeType || mimeType || 'video/webm',
       sampleRate: engine.rate,
+      ...(loop ? { loop: { end: loop.end } } : {}),
     }
     register(timing).then(takeId.resolve, takeId.reject)
     // Avoid an unhandled rejection if the take never registers; stop() reports it.
@@ -85,6 +87,7 @@ export class TakeRecorder {
       this.metronome = new Metronome(engine, project, toContext, {
         from: playFrom - countIn,
         until: project.click.enabled ? Infinity : playFrom,
+        loop,
       })
     }
     onPlay(playAt, playFrom)

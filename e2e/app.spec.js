@@ -415,3 +415,62 @@ test('dragging a tile onto another swaps their places in the grid', async ({ pag
   await saving(page, () => page.keyboard.press('ControlOrMeta+z'))
   await expect(labels).toHaveText(['Part 1', 'Part 2'])
 })
+
+test('recording round a loop makes a take each time round, picked in the track head', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 1)
+  const { x, ruler } = await openTimeline(page, projectId)
+  const badge = page.locator('.rec-badge')
+
+  // A loop from 1.2 s to 3 s (1.8 s), gone round at least twice.
+  await drag(page, x(1), x(3), ruler)
+  await page.keyboard.press('r')
+  await expect(badge).toHaveText(/round 1$/, { timeout: 5000 })
+  await expect(badge).toHaveText(/round 3$/, { timeout: 5000 })
+  const finished = page.waitForResponse((r) => r.url().endsWith('/finish'))
+  await page.keyboard.press(' ')
+  await finished
+
+  // The take from before, then one for each whole time round; the last one plays.
+  const counter = page.locator('.versions .count')
+  await expect(counter).toHaveText('Take 3/3')
+  const active = async () => (await server(request, projectId).tracks())[0].activeTakeId
+  const last = await active()
+  await saving(page, () => page.getByTitle('Previous take').click())
+  await expect(counter).toHaveText('Take 2/3')
+  expect(await active()).not.toBe(last)
+
+  await saving(page, () => page.getByTitle('Delete this take').click())
+  await expect(counter).toHaveText('Take 2/2')
+})
+
+test('changing take while the loop plays is heard at once', async ({ page, request }) => {
+  // Note where in its recording each sound starts playing.
+  await page.addInitScript(() => {
+    window.starts = []
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (when, offset, length) {
+      window.starts.push(offset)
+      return start.call(this, when, offset, length)
+    }
+  })
+  const projectId = await projectWithTakes(request, 1)
+  const { x, ruler } = await openTimeline(page, projectId)
+  await drag(page, x(1), x(3), ruler)
+  await page.keyboard.press('r')
+  await expect(page.locator('.rec-badge')).toHaveText(/round 3$/, { timeout: 8000 })
+  const finished = page.waitForResponse((r) => r.url().endsWith('/finish'))
+  await page.keyboard.press(' ')
+  await finished
+  await expect(page.locator('.versions .count')).toHaveText('Take 3/3')
+  await page.waitForTimeout(1000)
+
+  // Take 3 is the second time round, 3–4.8 s into the recording; take 2 the first, 1.2–3 s.
+  await page.keyboard.press(' ')
+  await page.waitForTimeout(500)
+  await page.evaluate(() => (window.starts = []))
+  await saving(page, () => page.getByTitle('Previous take').click())
+  await page.waitForTimeout(300)
+  const starts = await page.evaluate(() => window.starts)
+  expect(starts.some((t) => t >= 1.2 && t < 3)).toBe(true)
+  await page.keyboard.press(' ')
+})

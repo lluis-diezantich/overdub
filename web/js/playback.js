@@ -54,6 +54,13 @@ export function pieces(track) {
   return out
 }
 
+// What playback of a project sounds like, apart from the mix: changes when a take or a piece does.
+export function heardKey(project) {
+  return JSON.stringify(
+    project.tracks.map((t) => pieces(t).map(({ clip, source }) => [source.id, clip.start, clip.offset, clip.length])),
+  )
+}
+
 // Tracks shown in the video grid (and the export): audible tracks with a piece that has video.
 export function gridTracks(tracks) {
   return tracks

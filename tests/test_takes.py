@@ -438,3 +438,61 @@ def test_pieces_have_ids_that_they_keep(client: Client, project: dict[str, Any],
     store.project(pid).write(data)
     first = [c['id'] for c in store.project(pid).payload()['tracks'][0]['takes'][0]['clips']]
     assert first == [c['id'] for c in store.project(pid).payload()['tracks'][0]['takes'][0]['clips']]
+
+
+def test_recording_round_a_loop_makes_a_version_each_time_round(
+    client: Client, project: dict[str, Any], store: Store
+) -> None:
+    project, first = new_take(client, project)
+    pid = project['id']
+    track_id = project['tracks'][0]['id']
+    store.update_take(pid, first, status='ready', duration=6.0)
+
+    # A loop from 2 s to 4 s, gone round twice and stopped partway through the third time.
+    looped, out = record(
+        client, pid, track_id, 4.5, recordStart=2.0, recordFrom=2.0, loop={'end': 4.0}, browser='chrome'
+    )
+    track = out['project']['tracks'][0]
+    ids = [k['id'] for k in track['takes']]
+    # The first take is kept as a source, with a copy of it as the version it was.
+    assert ids[0] == first and ids[2] == looped and len(ids) == 5
+    copy, rounds = track['takes'][1], track['takes'][3:]
+    assert plain(copy['clips']) == [{'start': 0.0, 'offset': 0.0, 'length': None, 'take': first}]
+    for i, version in enumerate(rounds):
+        assert plain(version['clips']) == [
+            {'start': 0.0, 'offset': 0.0, 'length': 2.0, 'take': first},
+            {'start': 2.0, 'offset': 2.0 * i, 'length': 2.0, 'take': looped},
+            {'start': 4.0, 'offset': 4.0, 'length': None, 'take': first},
+        ]
+    assert track['activeTakeId'] == rounds[-1]['id']
+
+    # The page can save it back as it is.
+    code, saved = client.json('PUT', f'/api/projects/{pid}', editable(out['project']))
+    assert code == 200, saved
+
+
+def test_a_loop_recording_stopped_in_the_first_time_round_is_added_as_usual(
+    client: Client, project: dict[str, Any], store: Store
+) -> None:
+    project, first = new_take(client, project)
+    pid = project['id']
+    track_id = project['tracks'][0]['id']
+    store.update_take(pid, first, status='ready', duration=6.0)
+    looped, out = record(
+        client, pid, track_id, 1.0, recordStart=2.0, recordFrom=2.0, loop={'end': 4.0}, browser='chrome'
+    )
+    track = out['project']['tracks'][0]
+    assert track['activeTakeId'] == first
+    [take] = [k for k in track['takes'] if k['id'] == first]
+    assert plain(take['clips'])[1] == {'start': 2.0, 'offset': 0.0, 'length': 1.0, 'take': looped}
+
+
+def test_loop_recording_on_an_empty_track(client: Client, project: dict[str, Any]) -> None:
+    project, track_id = with_track(client, project)
+    looped, out = record(client, project['id'], track_id, 4.0, loop={'end': 2.0})
+    track = out['project']['tracks'][0]
+    assert track['takes'][0]['id'] == looped
+    assert [plain(k['clips']) for k in track['takes'][1:]] == [
+        [{'start': 0.0, 'offset': 0.0, 'length': 2.0, 'take': looped}],
+        [{'start': 0.0, 'offset': 2.0, 'length': 2.0, 'take': looped}],
+    ]

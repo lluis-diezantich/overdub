@@ -75,7 +75,7 @@ export class TimelineView {
   loadPeaks(project) {
     for (const track of project.tracks) {
       for (const take of track.takes) {
-        if (take.info?.status !== 'ready' || this.peaks.has(take.id)) continue
+        if (take.info?.status !== 'ready' || take.info.kind === 'version' || this.peaks.has(take.id)) continue
         this.peaks.set(take.id, null)
         fetch(this.peaksUrl(take.id))
           .then((res) => res.json())

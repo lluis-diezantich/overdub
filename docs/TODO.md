@@ -32,7 +32,6 @@ Nothing left; see Done.
 - **Move pieces between tracks** by dragging up or down; copy, paste and duplicate pieces.
 - **Framing per tile:** choose which part of the picture stays visible when cropped; a mirror option.
 - **Export formats:** 720p or 4K, vertical 9:16 or square, other layouts such as picture-in-picture.
-- **Alternative takes on purpose:** record a version and switch between versions (put off for now, see D27).
 - **Practice aids from tocardoida:** section markers, slower playback, a tuner.
 - **Projects:** duplicate a project; back up or move one as a single file.
 - **Spec leftovers:** a video thumbnail strip on the timeline ("if cheap"); acceptance checks still to run on the laptop: no drift over a 5-minute take (criterion 3) and the export playing in QuickTime (criterion 6).
@@ -50,3 +49,4 @@ Nothing left; see Done.
 - **The project page is split up:** `views/project.js` (shared state, transport, selection, keys, about 330 lines) with `views/project/` for the title bar, track list, editing actions and recording, and `takes.js` for the take bookkeeping, with unit tests.
 - **Pre-roll** when recording (D35), a **count and REC badge** on the camera preview (D36), and **grid order** by dragging tiles (D37).
 - **Monitor:** hear yourself in the headphones (D38): a headphones button and volume knob next to the click.
+- **Alternative takes by recording round the loop** (D39): one take each time round, picked with ‹ › in the track head.

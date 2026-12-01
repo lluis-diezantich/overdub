@@ -4,7 +4,7 @@ import { browserFamily, ONLY_IN_CHROME, RECORDING_BROWSER } from '../calibration
 import { Engine } from '../engine.js'
 import { setIcon } from '../icons.js'
 import { formatTime, position as barBeat } from '../music.js'
-import { pieces, projectLength } from '../playback.js'
+import { heardKey, pieces, projectLength } from '../playback.js'
 import { Player } from '../player.js'
 import { ProjectState } from '../project-state.js'
 import { TimelineView } from '../timeline-view.js'
@@ -233,8 +233,16 @@ export async function projectView(root, projectId) {
     frame ??= requestAnimationFrame(tick)
   }
 
+  // What's playing was scheduled from the project as it was when playback started.
+  let heard = null
+
   function render() {
     wake()
+    const key = heardKey(state.data)
+    if (player.isPlaying && !ctx.recording && key !== heard) {
+      player.play(state.data, player.currentPosition(), playOptions())
+    }
+    heard = key
     for (const key of Object.keys(volumeOverrides)) delete volumeOverrides[key]
     bar.render()
     tracks.render()

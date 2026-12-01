@@ -84,13 +84,16 @@ export function recordingPanel(ctx) {
       }
       player.stop()
       const trackId = ctx.selectedTrack
-      const from = player.position
+      // With the loop on, recording goes round it and each time round becomes a version of the track.
+      const loop = ctx.loop?.active ? { start: ctx.loop.start, end: ctx.loop.end } : null
+      const from = loop ? loop.start : player.position
       recorder = new TakeRecorder(engine, stream)
       const { playAt, punchAt } = await recorder.start(state.data, {
         from,
+        loop,
         preRoll: preRollFor(state.data, from),
         // The track being recorded plays during the pre-roll, then goes quiet where the take begins.
-        onPlay: (at, playFrom) => player.play(state.data, playFrom, { at, exclude: trackId, excludeFrom: from }),
+        onPlay: (at, playFrom) => player.play(state.data, playFrom, { at, exclude: trackId, excludeFrom: from, loop }),
         register: (details) =>
           api
             .startTake(projectId, { trackId, ...details })
@@ -102,7 +105,7 @@ export function recordingPanel(ctx) {
             }),
         send: (takeId, part, at, blob) => api.appendPart(projectId, takeId, part, at, blob),
       })
-      ctx.setRecording({ trackId, playAt, punchAt, from })
+      ctx.setRecording({ trackId, playAt, punchAt, from, loop })
       setIcon(recordButton, 'stop', 'Stop (Space)')
       recordButton.classList.add('on')
     } catch (e) {
@@ -144,7 +147,9 @@ export function recordingPanel(ctx) {
     const left = recording.punchAt - engine.now
     const beat = secondsPerBeat(state.data.tempo, state.data.timeSignature[1])
     badge.classList.toggle('counting', left > 0)
-    badge.textContent = left > 0 ? String(Math.ceil(left / beat - 1e-6)) : `● REC ${formatTime(-left)}`
+    const round = recording.loop && Math.floor(-left / (recording.loop.end - recording.loop.start)) + 1
+    badge.textContent =
+      left > 0 ? String(Math.ceil(left / beat - 1e-6)) : `● REC ${formatTime(-left)}${round ? ` · round ${round}` : ''}`
   }
 
   return {

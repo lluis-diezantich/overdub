@@ -213,7 +213,8 @@ class Handler(BaseHTTPRequestHandler):
         """Register a recording as it starts, so its audio and video can be sent while it's being made.
 
         recordStart is the timeline position of the first recorded sample (negative during a count-in);
-        recordFrom is where the recording should begin on the timeline (after the count-in).
+        recordFrom is where the recording should begin on the timeline (after the count-in). With a loop
+        (recordFrom to loop.end), each time round it becomes a version of the track (see place_take).
         """
         store = self.server.store
         track_id = check_id(body.get('trackId'), 'track id')
@@ -227,6 +228,10 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(415, 'unsupported recording format')
         if record_from < record_start:
             raise InvalidInput('recording position is before the recording start')
+        loop = None
+        if body.get('loop') is not None:
+            end = obj(body['loop'], 'loop').get('end')
+            loop = {'start': record_from, 'end': number(end, 'loop end', record_from + 0.25, 6 * 3600)}
         project = store.project(pid)
         data = project.read()
         if not any(t['id'] == track_id for t in data['tracks']):
@@ -246,6 +251,7 @@ class Handler(BaseHTTPRequestHandler):
             'latency': latency,
             'recordStart': record_start,
             'mediaStart': media_start,
+            'loop': loop,
             'error': None,
         }
         return {'takeId': store.create_take(pid, info)}

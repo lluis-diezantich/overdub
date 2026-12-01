@@ -18,12 +18,18 @@ export class Player {
     this.position = 0
   }
 
-  // Decode the audio of every ready take that isn't loaded yet.
+  // Decode the audio of every ready take that isn't loaded yet. Versions have none of their own.
   load(project) {
     const jobs = []
     for (const track of project.tracks) {
       for (const take of track.takes) {
-        if (take.info?.status !== 'ready' || this.buffers.has(take.id) || this.loading.has(take.id)) continue
+        if (
+          take.info?.status !== 'ready' ||
+          take.info.kind === 'version' ||
+          this.buffers.has(take.id) ||
+          this.loading.has(take.id)
+        )
+          continue
         const job = fetch(this.audioUrl(take.id))
           .then((res) => res.arrayBuffer())
           // An offline context can decode before the user has interacted with the page.

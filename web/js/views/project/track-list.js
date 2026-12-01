@@ -5,6 +5,7 @@ import { knob } from '../../knob.js'
 import { formatTime } from '../../music.js'
 import { activeTake, clipLength, pieces, sourceTake } from '../../playback.js'
 import { newTrack } from '../../project-state.js'
+import { dropTake, versions } from '../../takes.js'
 import { COLORS } from '../../timeline-view.js'
 
 const IMPORT_TYPES = /\.(mp3|wav|m4a|flac)$/i
@@ -112,11 +113,15 @@ export function trackList(ctx, { deleteTrack }) {
               ctx.select(track.id, e.shiftKey ? 'toggle' : 'only')
             },
           },
-          h('input.track-name', {
-            value: track.name,
-            'aria-label': 'Track name',
-            onchange: (e) => update(track, (t) => (t.name = e.target.value)),
-          }),
+          h(
+            'div.track-main',
+            h('input.track-name', {
+              value: track.name,
+              'aria-label': 'Track name',
+              onchange: (e) => update(track, (t) => (t.name = e.target.value)),
+            }),
+            versionPicker(track, update),
+          ),
           h(
             'div.ms',
             h(
@@ -158,6 +163,30 @@ export function trackList(ctx, { deleteTrack }) {
         )
       }),
       sleeve,
+    )
+  }
+
+  // With several versions (from recording round a loop): which one plays, and deleting it.
+  function versionPicker(track, update) {
+    const list = versions(track)
+    if (list.length < 2) return null
+    const index = Math.max(
+      0,
+      list.findIndex((k) => k.id === track.activeTakeId),
+    )
+    const show = (i) => update(track, (t) => (t.activeTakeId = list[i].id))
+    const remove = h('button.small.danger', { onclick: () => update(track, (t) => dropTake(t, list[index].id)) })
+    setIcon(remove, 'bin', 'Delete this take')
+    return h(
+      'div.versions',
+      h('button.small', { title: 'Previous take', disabled: index === 0, onclick: () => show(index - 1) }, '‹'),
+      h('span.count', { 'aria-label': `Take ${index + 1} of ${list.length}` }, `Take ${index + 1}/${list.length}`),
+      h(
+        'button.small',
+        { title: 'Next take', disabled: index === list.length - 1, onclick: () => show(index + 1) },
+        '›',
+      ),
+      remove,
     )
   }
 

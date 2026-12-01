@@ -344,7 +344,7 @@ import {
 
 // Pieces without their ids, to compare positions.
 const plain = (clips) => clips.map(({ id: _, ...c }) => c)
-import { dragLoop, firstSegment, hitLoop, makeLoop, nextSegment, positionAt } from './loop.js'
+import { dragLoop, firstSegment, hitLoop, makeLoop, nextSegment, positionAt, unrolled } from './loop.js'
 
 const whole = [{ start: 2, offset: 1, length: null }]
 
@@ -575,4 +575,20 @@ test('deleting a take takes the recordings only it uses with it', () => {
   const track = trackWithRecordings()
   dropTake(track, 'a')
   assert.deepEqual(track.takes, [])
+})
+
+test('unlooped time maps onto the loop each time round', () => {
+  const loop = { start: 2, end: 4 }
+  assert.deepEqual(unrolled(1, 7, loop), [
+    { from: 1, to: 4, shift: 0 },
+    { from: 2, to: 4, shift: 2 },
+    { from: 2, to: 3, shift: 4 },
+  ])
+  assert.deepEqual(unrolled(5, 5.5, loop), [{ from: 3, to: 3.5, shift: 2 }])
+  assert.deepEqual(unrolled(0, 3, null), [{ from: 0, to: 3, shift: 0 }])
+  // The beat on the loop's start is clicked each time round, the one on its end never.
+  const times = unrolled(1, 7, loop).flatMap(({ from, to, shift }) =>
+    clickTimes(from, to, project).map((c) => c.time + shift),
+  )
+  assert.deepEqual(times, [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5])
 })

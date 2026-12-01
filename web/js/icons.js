@@ -14,6 +14,8 @@ const PATHS = {
   // Headphones.
   monitor:
     '<path d="M4.5 15v-3a7.5 7.5 0 0 1 15 0v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="3.5" y="13.5" width="4" height="6.5" rx="1.5" fill="currentColor"/><rect x="16.5" y="13.5" width="4" height="6.5" rx="1.5" fill="currentColor"/>',
+  // A bin.
+  bin: '<path d="M5 7h14M10 4h4M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
   add: '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
   // An arrow going into a tray: the reverse of export.
   import:

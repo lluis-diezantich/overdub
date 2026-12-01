@@ -46,3 +46,19 @@ export function firstSegment(from, at, loop) {
 export function nextSegment(last, loop) {
   return { at: last.at + (last.to - last.from), from: loop.start, to: loop.end }
 }
+
+// With playback looping, the stretches of timeline that unlooped time `a`..`b` plays (time measured as if
+// playback went straight on): each `{ from, to, shift }`, where unlooped time is timeline time + shift.
+export function unrolled(a, b, loop) {
+  if (!loop) return [{ from: a, to: b, shift: 0 }]
+  const length = loop.end - loop.start
+  const out = []
+  let k = a < loop.end ? 0 : Math.floor((a - loop.end) / length) + 1
+  for (let x = a; x < b; k++) {
+    const end = Math.min(b, loop.end + k * length)
+    const shift = k * length
+    if (end > x) out.push({ from: x - shift, to: end - shift, shift })
+    x = Math.max(x, end)
+  }
+  return out
+}

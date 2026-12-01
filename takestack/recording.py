@@ -77,7 +77,7 @@ def finish(store: Store, jobs: Jobs, project_id: str, take_id: str) -> bool:
             return True
         until = info['recordStart'] + duration - info['latency']
         try:
-            store.place_take(project_id, info['track'], take_id, info['placement'], until)
+            store.place_take(project_id, info['track'], take_id, info['placement'], until, info.get('loop'))
         except InvalidInput:
             store.update_take(project_id, take_id, status='error', error='its track was deleted')
             return True
