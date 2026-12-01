@@ -26,6 +26,7 @@ STALE_AFTER = timedelta(days=1)
 # Bars played before the playhead when recording, so the musician comes in in time.
 DEFAULT_PRE_ROLL = 1
 DEFAULT_CLICK = {'enabled': True, 'volume': 0.7, 'countIn': False}
+DEFAULT_MONITOR = {'enabled': False, 'volume': 0.8}
 
 
 class NotFound(Exception):
@@ -140,6 +141,14 @@ def click(value: object) -> dict[str, Any]:
     }
 
 
+def monitor(value: object) -> dict[str, Any]:
+    m = obj(value, 'monitor')
+    return {
+        'enabled': boolean(m.get('enabled'), 'monitor on/off'),
+        'volume': number(m.get('volume'), 'monitor volume', 0, 1),
+    }
+
+
 def clip(value: object) -> dict[str, Any]:
     c = obj(value, 'clip')
     length = c.get('length')
@@ -250,6 +259,7 @@ class Project:
         """The project as sent to the page: project.json plus each take's server-side details."""
         data = self.read()
         data.setdefault('preRollBars', DEFAULT_PRE_ROLL)
+        data.setdefault('monitor', dict(DEFAULT_MONITOR))
         for track in data['tracks']:
             for take in track['takes']:
                 try:
@@ -322,6 +332,7 @@ class Store:
                     'latencyAdjustMs': 0.0,
                     'preRollBars': DEFAULT_PRE_ROLL,
                     'click': dict(DEFAULT_CLICK),
+                    'monitor': dict(DEFAULT_MONITOR),
                     'tracks': [],
                 }
             )
@@ -347,6 +358,7 @@ class Store:
                 # Projects from before pre-roll existed get the default.
                 preRollBars=integer(body.get('preRollBars', DEFAULT_PRE_ROLL), 'pre-roll', 0, 4),
                 click=click(body.get('click')),
+                monitor=monitor(body.get('monitor', DEFAULT_MONITOR)),
                 tracks=self._tracks(project, body.get('tracks')),
             )
             data['revision'] += 1

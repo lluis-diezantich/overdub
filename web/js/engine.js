@@ -24,6 +24,7 @@ export class Engine {
     this.source?.disconnect()
     this.source = this.ctx.createMediaStreamSource(stream)
     this.source.connect(this.node)
+    this.source.connect(this.monitor)
     await this.ctx.resume()
   }
 
@@ -37,6 +38,15 @@ export class Engine {
     this.node.connect(this.ctx.destination)
     this.master = this.ctx.createGain()
     this.master.connect(this.ctx.destination)
+    // The microphone to the headphones, so the musician hears themselves. Off until asked for.
+    this.monitor = this.ctx.createGain()
+    this.monitor.gain.value = 0
+    this.monitor.connect(this.ctx.destination)
+  }
+
+  setMonitor(on, volume) {
+    if (!this.monitor) return
+    this.monitor.gain.setTargetAtTime(on ? volume : 0, this.ctx.currentTime, 0.02)
   }
 
   // How long after a sound is scheduled it is actually heard.
@@ -50,6 +60,7 @@ export class Engine {
     this.ctx = null
     this.node = null
     this.source = null
+    this.monitor = null
     this.ready = null
   }
 

@@ -149,3 +149,7 @@ While a recording waits for the playhead (count-in and pre-roll), the camera pre
 ## D37 — Grid order by dragging tiles (2026-11-30, accepted)
 
 Dragging a tile in the video grid onto another swaps the two tracks' grid positions (`gridSlot`), which the export follows; it's a normal edit, so undo works. The order of tracks on the timeline doesn't change.
+
+## D38 — Monitor: hear yourself in the headphones (2026-12-01, accepted)
+
+A headphones button and volume knob next to the click send the microphone straight to the output (`monitor` in the project: `{enabled, volume}`, off and 0.8 by default; older projects get the default). It works whenever the devices are open, not only while recording, so the level can be checked first. It stays silent when the output is the speakers, because the sound would feed back into the microphone. It goes through the browser, so it's heard about 10–30 ms late; the recording itself isn't affected.

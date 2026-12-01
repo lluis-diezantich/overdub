@@ -14,7 +14,7 @@ function toggle(name, label, on, onclick) {
 }
 
 // The line at the top: the project name (edited in place), tempo, time signature, click, count-in,
-// settings and export.
+// hearing yourself, settings and export.
 export function titleBar(ctx) {
   const { state, edit, projectId } = ctx
   let settingsOpen = false
@@ -108,6 +108,22 @@ export function titleBar(ctx) {
           p.click.countIn,
           () => edit((d) => (d.click.countIn = !d.click.countIn)),
         ),
+      ),
+      h(
+        'div.click-controls',
+        toggle(
+          'monitor',
+          p.monitor.enabled ? 'Monitor on: the microphone plays in the headphones' : 'Monitor off',
+          p.monitor.enabled,
+          () => edit((d) => (d.monitor.enabled = !d.monitor.enabled)),
+        ),
+        knob(h('div', { onchange: (e) => edit((d) => (d.monitor.volume = e.target.value)) }), {
+          value: p.monitor.volume,
+          max: 1,
+          step: 0.05,
+          reset: 0.8,
+          label: 'Monitor volume',
+        }),
       ),
       h(
         'details.more',

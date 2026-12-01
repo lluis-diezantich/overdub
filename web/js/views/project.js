@@ -240,6 +240,7 @@ export async function projectView(root, projectId) {
     tracks.render()
     if (!ctx.recording) grid.render(state.data)
     player.updateMix(state.data)
+    recorder.updateMonitor()
     player.load(state.data)
     timeline.loadPeaks(state.data)
     playButton.disabled = !state.data.tracks.some((t) => pieces(t).length) || Boolean(ctx.recording)

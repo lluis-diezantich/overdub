@@ -32,7 +32,6 @@ Nothing left; see Done.
 - **Move pieces between tracks** by dragging up or down; copy, paste and duplicate pieces.
 - **Framing per tile:** choose which part of the picture stays visible when cropped; a mirror option.
 - **Export formats:** 720p or 4K, vertical 9:16 or square, other layouts such as picture-in-picture.
-- **Hear yourself** in the headphones while recording (monitoring).
 - **Alternative takes on purpose:** record a version and switch between versions (put off for now, see D27).
 - **Practice aids from tocardoida:** section markers, slower playback, a tuner.
 - **Projects:** duplicate a project; back up or move one as a single file.
@@ -50,3 +49,4 @@ Nothing left; see Done.
 - **Pieces have ids** (D34) instead of being recognised by their start, offset and length.
 - **The project page is split up:** `views/project.js` (shared state, transport, selection, keys, about 330 lines) with `views/project/` for the title bar, track list, editing actions and recording, and `takes.js` for the take bookkeeping, with unit tests.
 - **Pre-roll** when recording (D35), a **count and REC badge** on the camera preview (D36), and **grid order** by dragging tiles (D37).
+- **Monitor:** hear yourself in the headphones (D38): a headphones button and volume knob next to the click.

@@ -394,6 +394,14 @@ test('pre-roll can be changed in Settings', async ({ page, request }) => {
   expect((await server(request, projectId).project()).preRollBars).toBe(2)
 })
 
+test('monitor can be turned on', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 1)
+  await page.goto(`/#/project/${projectId}`)
+  await saving(page, () => page.getByLabel('Monitor off').click())
+  expect((await server(request, projectId).project()).monitor.enabled).toBe(true)
+  await expect(page.getByLabel(/^Monitor on/)).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('dragging a tile onto another swaps their places in the grid', async ({ page, request }) => {
   const projectId = await projectWithTakes(request, 2)
   const slots = async () => (await server(request, projectId).tracks()).map((t) => t.gridSlot)

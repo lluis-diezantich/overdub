@@ -12,6 +12,8 @@ export function recordingPanel(ctx) {
   let stream = null
   let recorder = null
   let blocked = false
+  // Hearing the microphone through the speakers would feed back into it.
+  let speakers = false
 
   const preview = h('video.preview', { muted: true, autoplay: true, playsInline: true })
   const meter = h('div.meter-fill')
@@ -34,6 +36,8 @@ export function recordingPanel(ctx) {
       const input = checkInput(stream.getAudioTracks()[0]?.label)
       const output = checkOutput(await outputLabel())
       blocked = input.level === 'blocked' || output.level === 'blocked'
+      speakers = output.level === 'speakers'
+      updateMonitor()
       deviceList.replaceChildren(
         ...[input, output].filter((c) => c.level !== 'ok').map((c) => h(`li.${c.level}`, c.message)),
       )
@@ -55,6 +59,11 @@ export function recordingPanel(ctx) {
           : `Couldn't open the camera and microphone: ${e.message}`
       deviceList.replaceChildren(h('li.blocked', message))
     }
+  }
+
+  function updateMonitor() {
+    const { enabled, volume } = state.data.monitor
+    engine.setMonitor(Boolean(stream) && enabled && !speakers, volume)
   }
 
   function unavailable(message) {
@@ -146,6 +155,7 @@ export function recordingPanel(ctx) {
     recordButton,
     openDevices,
     unavailable,
+    updateMonitor,
     toggle,
     stop,
     dispose() {
