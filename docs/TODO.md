@@ -16,7 +16,6 @@ Nothing left; see Done.
 
 - **Level meter:** peak hold and a clipping warning, to set the input level.
 - **Empty project:** a hint of what to do first ("Press R to record").
-- **Track heads:** a colour dot matching the waveform; drag to reorder tracks.
 - **Ruler:** minutes:seconds alongside the bar numbers.
 
 ## Features
@@ -92,3 +91,4 @@ Nothing left; see Done.
     - One rule for copying a take's files.
     - Sync matching's limits are named.
     - Unused code and CSS are removed.
+- **Track heads** (D51): a colour dot matching the waveform, dragged to reorder tracks.

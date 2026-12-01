@@ -33,7 +33,7 @@ export function toast(message, kind = 'info') {
 export function renderWhenIdle(el, render) {
   let pending = false
   const busy = () =>
-    el.querySelector('.knob.active') ||
+    el.querySelector('.knob.active, .dragging') ||
     (el.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox])'))
   const retry = () => setTimeout(() => pending && !busy() && run())
   const run = () => {

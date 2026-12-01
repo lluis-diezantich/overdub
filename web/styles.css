@@ -1060,3 +1060,29 @@ button.help {
 .track-alert.error {
   color: var(--rec);
 }
+
+.track-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--c);
+  cursor: grab;
+  touch-action: none;
+}
+
+.track.dragging {
+  opacity: 0.6;
+}
+
+.track.dragging .track-dot {
+  cursor: grabbing;
+}
+
+.track.drop-before {
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+
+.track.drop-after {
+  box-shadow: inset 0 -3px 0 var(--accent);
+}

@@ -131,6 +131,11 @@ export function trackList(ctx, { deleteTrack, deleteTake }) {
               ctx.select(track.id, e.shiftKey ? 'toggle' : 'only')
             },
           },
+          h('span.track-dot', {
+            style: `--c: ${COLORS[track.gridSlot % COLORS.length]}`,
+            title: 'Drag up or down to move the track',
+            onpointerdown: (e) => dragTrack(e, track),
+          }),
           h(
             'div.track-main',
             h('input.track-name', {
@@ -200,6 +205,48 @@ export function trackList(ctx, { deleteTrack, deleteTake }) {
       sleeve,
     )
   })
+
+  // Dragging a track's dot up or down moves the track; a line shows where it will go.
+  function dragTrack(e, track) {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const dot = e.currentTarget
+    const row = dot.closest('.track')
+    const rows = [...el.querySelectorAll('.track')]
+    const from = rows.indexOf(row)
+    let to = from
+    dot.setPointerCapture(e.pointerId)
+    row.classList.add('dragging')
+    const mark = () =>
+      rows.forEach((r, i) => {
+        r.classList.toggle('drop-before', to !== from && i === to && to < from)
+        r.classList.toggle('drop-after', to !== from && i === to && to > from)
+      })
+    const move = (ev) => {
+      const index = rows.findIndex((r) => ev.clientY < r.getBoundingClientRect().bottom)
+      to = index < 0 ? rows.length - 1 : index
+      mark()
+    }
+    const up = () => {
+      dot.removeEventListener('pointermove', move)
+      dot.removeEventListener('pointerup', up)
+      dot.removeEventListener('pointercancel', up)
+      row.classList.remove('dragging')
+      const target = to
+      to = from
+      mark()
+      if (target === from) return
+      edit((d) => {
+        const i = d.tracks.findIndex((t) => t.id === track.id)
+        if (i < 0) return
+        const [moved] = d.tracks.splice(i, 1)
+        d.tracks.splice(target, 0, moved)
+      })
+    }
+    dot.addEventListener('pointermove', move)
+    dot.addEventListener('pointerup', up)
+    dot.addEventListener('pointercancel', up)
+  }
 
   // With several versions (from recording round a loop): which one plays, and deleting it.
   function versionPicker(track, update) {

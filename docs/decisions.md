@@ -202,3 +202,7 @@ A track whose take couldn't be converted, or whose video sync could only be esti
 
 While an export runs, Cancel stops it (`DELETE /api/projects/<id>/export/<job>`): a job waiting its turn is dropped, a running one stops at its next check, which kills ffmpeg if it's making the video; nothing is left behind. With a loop, the export panel offers "Loop only": every piece is cut to the loop and the file starts at the loop's start and is as long as the loop (`range` in the export request).
 
+## D51 — A colour dot on each track head, dragged to reorder tracks (2026-12-01, accepted)
+
+Each track head starts with a dot in the track's waveform colour (from its grid position, as the waveform and the volume knob). Dragging the dot up or down moves the track, with a line showing where it will go; it's a normal edit, so undo works. It changes only the order of the timeline lanes, not the video grid, whose order is set by dragging tiles (D37).
+

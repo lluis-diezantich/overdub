@@ -705,3 +705,20 @@ test('a take that could not be used is shown on its track and said at once', asy
   await expect(page.locator('.toast.error')).toContainText('"Broken": the take could not be used', { timeout: 20000 })
   await expect(page.locator('.heads .track').last().locator('.track-alert.error')).toBeVisible()
 })
+
+test('a track is moved by dragging its dot', async ({ page, request }) => {
+  const projectId = await projectWithTakes(request, 3)
+  await openTimeline(page, projectId)
+  const dot = page.locator('.heads .track').first().locator('.track-dot')
+  const last = await page.locator('.heads .track').nth(2).boundingBox()
+  const box = await dot.boundingBox()
+  const saved = page.waitForResponse((r) => r.request().method() === 'PUT')
+  await page.mouse.move(box.x + 6, box.y + 6)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 6, last.y + last.height - 5, { steps: 6 })
+  await page.mouse.up()
+  await saved
+  const names = (await server(request, projectId).tracks()).map((t) => t.name)
+  expect(names).toEqual(['Part 2', 'Part 3', 'Part 1'])
+  await expect(page.locator('.heads .track-name').first()).toHaveValue('Part 2')
+})
