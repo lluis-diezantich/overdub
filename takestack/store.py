@@ -737,6 +737,9 @@ class Store:
         if isinstance(calibration, dict) and 'seconds' not in calibration:
             calibration = calibration.get('chrome')
         settings['calibration'] = calibration or None
+        # One per pair of input and output devices, by the page's name for the pair.
+        if not isinstance(settings.get('calibrations'), dict):
+            settings['calibrations'] = {}
         return settings
 
     def save_settings(self, settings: dict[str, Any]) -> None:

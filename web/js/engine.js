@@ -18,14 +18,30 @@ export class Engine {
     return this.ctx
   }
 
-  async open(stream) {
+  // `channel` picks one channel of a several-channel input ('1', '2'…); 'mix' records them mixed to mono.
+  async open(stream, { channel = 'mix' } = {}) {
     this.ready ??= this.setup(SAMPLE_RATE)
     await this.ready
     this.source?.disconnect()
+    this.splitter?.disconnect()
     this.source = this.ctx.createMediaStreamSource(stream)
-    this.source.connect(this.node)
-    this.source.connect(this.monitor)
+    let input = this.source
+    if (channel !== 'mix') {
+      const count = stream.getAudioTracks()[0]?.getSettings().channelCount ?? 1
+      this.splitter = this.ctx.createChannelSplitter(Math.max(count, 2))
+      this.source.connect(this.splitter)
+      input = { connect: (node) => this.splitter.connect(node, Number(channel) - 1) }
+    }
+    input.connect(this.node)
+    input.connect(this.monitor)
     await this.ctx.resume()
+  }
+
+  // Play through this output device ('' for the system's default).
+  async setOutput(deviceId) {
+    this.ready ??= this.setup(SAMPLE_RATE)
+    await this.ready
+    if (this.ctx.setSinkId && (this.ctx.sinkId || '') !== deviceId) await this.ctx.setSinkId(deviceId)
   }
 
   async setup(rate) {
@@ -56,10 +72,12 @@ export class Engine {
 
   async close() {
     this.source?.disconnect()
+    this.splitter?.disconnect()
     await this.ctx?.close()
     this.ctx = null
     this.node = null
     this.source = null
+    this.splitter = null
     this.monitor = null
     this.ready = null
   }

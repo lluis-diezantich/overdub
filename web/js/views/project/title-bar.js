@@ -148,6 +148,8 @@ export function titleBar(ctx) {
         h('summary', { 'aria-label': 'Settings', title: 'Settings' }, icon('settings')),
         h(
           'div.more-panel',
+          // The sound devices, chosen for this laptop rather than the project.
+          ctx.devicePicker ?? null,
           field(
             'Pre-roll before recording',
             h(

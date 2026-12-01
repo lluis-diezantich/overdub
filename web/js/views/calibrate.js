@@ -8,7 +8,8 @@ import {
   ONLY_IN_CHROME,
   RECORDING_BROWSER,
 } from '../calibration.js'
-import { checkInput, checkOutput, openStream, outputLabel } from '../devices.js'
+import { devicePicker } from '../device-picker.js'
+import { checkInput, checkOutput, openChosen } from '../devices.js'
 import { Engine } from '../engine.js'
 import { encodeWav } from '../wav.js'
 
@@ -16,18 +17,36 @@ export async function calibrateView(root) {
   const settings = await api.settings()
   const family = browserFamily(navigator.userAgent)
   const name = browserName(navigator.userAgent)
-  const saved = settings.calibration
   const engine = new Engine()
   let stream = null
+  // The devices opened for measuring (from openChosen); a delay is kept for each pair.
+  let opened = null
   const status = h('p.status')
   const result = h('div.result')
   const devices = h('ul.devices')
   const history = h('ol.history')
   const startButton = h('button.big.primary', { onclick: () => run(), disabled: family !== RECORDING_BROWSER }, 'Start')
 
-  const current = saved
-    ? `Saved delay: ${(saved.seconds * 1000).toFixed(1)} ms (${saved.browser}, measured ${formatDate(saved.measured)}).`
-    : 'Not calibrated yet: new takes will be a little late.'
+  const current = h('p')
+  function showSaved() {
+    const saved = opened ? settings.calibrations[opened.key] : settings.calibration
+    const which = opened
+      ? ` for ${opened.input.label || 'this input'} with ${opened.output.label || 'this output'}`
+      : ''
+    current.textContent = saved
+      ? `Saved delay${which}: ${(saved.seconds * 1000).toFixed(1)} ms (${saved.browser}, measured ${formatDate(saved.measured)}).`
+      : `Not calibrated${which} yet: new takes will be a little late.`
+  }
+  showSaved()
+  // Other devices are measured from scratch: they're opened on the next Start.
+  const picker = devicePicker(() => {
+    stream?.getTracks().forEach((t) => t.stop())
+    stream = null
+    opened = null
+    devices.replaceChildren()
+    showSaved()
+  })
+  picker.show(null)
 
   // Measuring with a device that adds its own delay would give a wrong result.
   let blocked = false
@@ -39,18 +58,22 @@ export async function calibrateView(root) {
     result.replaceChildren()
     try {
       if (!stream) {
-        const opened = await openStream({ video: false })
-        if (disposed) return opened.getTracks().forEach((t) => t.stop())
-        stream = opened
-        await engine.open(stream)
+        const found = await openChosen({ video: false })
+        if (disposed) return found.stream.getTracks().forEach((t) => t.stop())
+        opened = found
+        stream = found.stream
+        await engine.open(stream, { channel: found.input.channel })
+        await engine.setOutput(found.output.id).catch(() => {})
         if (disposed) return engine.close()
-        const input = checkInput(stream.getAudioTracks()[0]?.label)
-        const output = checkOutput(await outputLabel())
+        const input = checkInput(found.input.label)
+        const output = checkOutput(found.output.label)
         devices.replaceChildren(...[input, output].map((c) => h(`li.${c.level}`, c.message)))
         blocked = input.level === 'blocked' || output.level === 'blocked'
+        picker.show(found)
+        showSaved()
       }
       if (blocked) {
-        status.textContent = 'Change the audio device in the macOS sound settings, then reload the page.'
+        status.textContent = 'Choose other devices above: these add a delay that changes.'
         return
       }
       status.textContent = 'Listening… keep quiet until the clicks stop.'
@@ -89,6 +112,7 @@ export async function calibrateView(root) {
       clicks: measured.found,
       browser: name,
       measured: new Date().toISOString(),
+      devices: opened.key,
     })
     toast(`Saved. New takes will be shifted by this delay.`)
     location.hash = '#/'
@@ -98,14 +122,18 @@ export async function calibrateView(root) {
     h(
       'section.calibrate',
       h('header.bar', h('a.link', { href: '#/' }, '← Projects'), h('h1', 'Calibrate delay')),
-      h('p', current),
+      current,
       family !== RECORDING_BROWSER && h('p.status', ONLY_IN_CHROME),
       h(
         'ol.steps',
-        h('li', 'Plug wired headphones into the laptop and set the volume fairly loud.'),
         h(
           'li',
-          'Hold one headphone right next to the microphone (near the camera, or by the keyboard on some models).',
+          'Plug wired headphones into the laptop, or into the sound interface if you record with one, and set the volume fairly loud.',
+        ),
+        h('li', 'Choose the input and output you record with: ', picker.el),
+        h(
+          'li',
+          'Hold one headphone right next to the microphone (on a laptop: near the camera, or by the keyboard on some models).',
         ),
         h('li', 'Press Start and keep quiet while the clicks play (about 10 seconds).'),
       ),

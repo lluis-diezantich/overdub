@@ -624,3 +624,32 @@ def test_cancelling_a_waiting_export_removes_its_labels(
     code, cancelled = client.json('DELETE', f'/api/projects/{pid}/export/{job["id"]}')
     assert code == 200 and cancelled['state'] == 'cancelled'
     assert not list((store.root / 'tmp').glob('labels-*'))
+
+
+def test_each_pair_of_devices_has_its_own_calibration(client: Client, project: dict[str, Any]) -> None:
+    def calibrate(seconds: float, devices: str | None = None) -> None:
+        body = {'seconds': seconds, 'spreadMs': 1, 'clicks': 8, 'browser': 'x', 'measured': 'today'}
+        assert (
+            client.json('PUT', '/api/calibration', body | ({'devices': devices} if devices else {}))[0] == 200
+        )
+
+    calibrate(0.07, 'MacBook Pro Microphone | MacBook Pro Speakers')
+    calibrate(0.01, 'Scarlett 2i2 USB | Scarlett 2i2 USB')
+    settings = client.json('GET', '/api/settings')[1]
+    assert set(settings['calibrations']) == {
+        'MacBook Pro Microphone | MacBook Pro Speakers',
+        'Scarlett 2i2 USB | Scarlett 2i2 USB',
+    }
+    project, track_id = with_track(client, project)
+    pid = project['id']
+
+    def latency(devices: str | None) -> float:
+        code, out = start(client, pid, track_id, **({'devices': devices} if devices else {}))
+        assert code == 201
+        return client.json('GET', f'/api/projects/{pid}/takes/{out["takeId"]}')[1]['latency']
+
+    assert latency('Scarlett 2i2 USB | Scarlett 2i2 USB') == pytest.approx(0.01)
+    assert latency('MacBook Pro Microphone | MacBook Pro Speakers') == pytest.approx(0.07)
+    # Devices with none of their own use the last one made.
+    assert latency('Something else | Other') == pytest.approx(0.01)
+    assert latency(None) == pytest.approx(0.01)

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { clickTimes, formatTime } from './music.js'
 import { encodeWav } from './wav.js'
-import { checkInput, checkOutput } from './devices.js'
+import { channelFor, checkInput, checkOutput, devicesKey, isInterface } from './devices.js'
 import { browserFamily, browserName, calibrationTimes, judge } from './calibration.js'
 import { editable, freeGridSlot, newTrack } from './project-state.js'
 import { newId } from './ids.js'
@@ -45,10 +45,12 @@ test('WAV files are 32-bit float with the samples in order', async () => {
   assert.deepEqual([...new Float32Array(buf, 44)], [0.5, -0.25, 1])
 })
 
-test('only the built-in microphone and headphone jack are accepted', () => {
+test('the built-in microphone and headphone jack, and sound interfaces, are accepted', () => {
   assert.equal(checkInput('MacBook Pro Microphone (Built-in)').level, 'ok')
   assert.equal(checkInput('AirPods Pro').level, 'blocked')
-  assert.equal(checkInput('Scarlett 2i2 USB').level, 'blocked')
+  assert.equal(checkInput('Scarlett 2i2 USB').level, 'ok')
+  assert.equal(checkInput('iPhone Microphone').level, 'blocked')
+  assert.equal(checkOutput('Scarlett 2i2 USB').level, 'ok')
   assert.equal(checkInput('Fake Default Audio Input').level, 'unknown')
   assert.equal(checkOutput('External Headphones (Built-in)').level, 'ok')
   assert.equal(checkOutput('MacBook Air Speakers (Built-in)').level, 'speakers')
@@ -655,4 +657,17 @@ test('a piece put on another track brings its recording along', () => {
   placePiece(track, 'a', { start: 20, offset: 0, length: 1, id: 'q' })
   assert.equal(track.takes.length, 2)
   assert.equal(track.takes[0].clips.at(-1).take, undefined)
+})
+
+test('an interface records its first input unless another is chosen; a stereo microphone both mixed', () => {
+  const none = { channels: {} }
+  assert.equal(channelFor(none, 'a', 1, 'Scarlett 2i2 USB'), 'mix')
+  assert.equal(channelFor(none, 'a', 2, 'Scarlett 2i2 USB'), '1')
+  assert.equal(channelFor(none, 'a', 2, 'Some stereo mic'), 'mix')
+  assert.equal(channelFor({ channels: { a: '2' } }, 'a', 2, 'Scarlett 2i2 USB'), '2')
+  // A choice the device can't give any more falls back.
+  assert.equal(channelFor({ channels: { a: '4' } }, 'a', 2, 'Scarlett 2i2 USB'), '1')
+  assert.equal(isInterface('Scarlett Solo USB'), true)
+  assert.equal(isInterface('MacBook Pro Microphone'), false)
+  assert.equal(devicesKey('', 'Scarlett 2i2 USB'), 'Default input | Scarlett 2i2 USB')
 })

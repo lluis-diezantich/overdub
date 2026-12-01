@@ -92,6 +92,7 @@ export async function projectView(root, projectId) {
   ctx.renderBar = () => bar.render()
   const tracks = trackList(ctx, edits)
   const recorder = recordingPanel(ctx)
+  ctx.devicePicker = recorder.devicePicker
 
   // --- selection
 

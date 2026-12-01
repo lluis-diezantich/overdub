@@ -65,8 +65,11 @@ class App(ThreadingHTTPServer):
         self.status = status
 
 
-def recording_latency(store: Store, project: dict[str, Any]) -> float:
-    calibration = store.settings()['calibration'] or {}
+def recording_latency(store: Store, project: dict[str, Any], devices: str | None = None) -> float:
+    """The delay to take off a new recording: the calibration of the devices in use (`devices`, as the page
+    names the input and output), or the last one made if they have none, plus the project's fine-tune."""
+    settings = store.settings()
+    calibration = settings['calibrations'].get(devices or '') or settings['calibration'] or {}
     return float(calibration.get('seconds', 0.0)) + project['latencyAdjustMs'] / 1000
 
 
@@ -261,7 +264,8 @@ class Handler(BaseHTTPRequestHandler):
         data = project.read()
         if not any(t['id'] == track_id for t in data['tracks']):
             raise InvalidInput('unknown track')
-        latency = recording_latency(store, data)
+        devices = text(body['devices'], 'devices', 300) if body.get('devices') else None
+        latency = recording_latency(store, data, devices)
         # The recording is heard `latency` seconds late, so sample s belongs at recordStart + s - latency.
         placement = {'start': record_from, 'offset': record_from - (record_start - latency), 'length': None}
         info = {
@@ -401,10 +405,16 @@ class Handler(BaseHTTPRequestHandler):
             'browser': text(body.get('browser'), 'browser', 200),
             'measured': text(body.get('measured'), 'date', 40),
         }
+        devices = text(body['devices'], 'devices', 300) if body.get('devices') else None
+        if devices:
+            calibration['devices'] = devices
         store = self.server.store
         with store.lock:
             settings = store.settings()
+            # The last one made is used for devices that have none of their own.
             settings['calibration'] = calibration
+            if devices:
+                settings['calibrations'][devices] = calibration
             store.save_settings(settings)
         return settings
 

@@ -140,7 +140,7 @@ def test_unknown_routes_are_404(client: Client) -> None:
 
 
 def test_calibration_is_saved(client: Client, store: Store) -> None:
-    assert client.json('GET', '/api/settings') == (200, {'calibration': None})
+    assert client.json('GET', '/api/settings') == (200, {'calibration': None, 'calibrations': {}})
     calibration = {
         'seconds': 0.0726,
         'spreadMs': 0.01,

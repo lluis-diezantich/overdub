@@ -2,7 +2,7 @@
 
 Ideas and known gaps, not yet planned. ⚠️ marks bugs or gaps in what already exists.
 
-Suggested next: Focusrite support.
+Suggested next: the checks on the laptop, with the Focusrite too.
 
 ## Code
 
@@ -14,12 +14,7 @@ Nothing left; see Done.
 
 ## Features
 
-- ⚠️ **Sound interfaces such as a Focusrite Scarlett:** today the app refuses them, because the device check treats any name with "USB" in it as unsupported, like Bluetooth. A USB interface has a short, steady delay, so it should be allowed. Steps:
-  1. **Allow USB interfaces** as input and output (Bluetooth stays refused).
-  2. **Pick the input and output in the app,** instead of only following the macOS Sound settings.
-  3. **Choose the input channel** (1, 2, or both mixed): the app records mono, so on a 2-input Scarlett it may only hear input 1.
-  4. **One calibration per device,** used automatically: the Scarlett's delay differs from the built-in microphone's.
-  5. **Say to use the interface's own monitoring** (no delay) rather than the app's Monitor while it's plugged in.
+Nothing left; see Done.
 
 ## Checks
 
@@ -91,3 +86,4 @@ Nothing left; see Done.
     - Sync matching's limits are named.
     - Unused code and CSS are removed.
 - **Track heads** (D51): a colour dot matching the waveform, dragged to reorder tracks.
+- **Sound interfaces such as a Focusrite Scarlett** (D53): accepted; input, output and input channel chosen in Settings; a calibration per pair of devices; a note to use the interface's own monitoring.

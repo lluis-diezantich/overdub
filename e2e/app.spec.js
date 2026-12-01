@@ -740,3 +740,36 @@ test('a project whose only track was deleted is not kept', async ({ page }) => {
   await expect(page.locator('section.projects')).toBeVisible()
   await expect(page.getByText('Gone soon')).toHaveCount(0)
 })
+
+test('the input and output are chosen in Settings, and recordings name them for calibration', async ({
+  page,
+  request,
+}) => {
+  const projectId = await projectWithTakes(request, 1)
+  await openTimeline(page, projectId)
+  await page.getByLabel('Settings').click()
+  const input = page.getByLabel('Input', { exact: true })
+  await expect(input.locator('option')).not.toHaveCount(1)
+  const options = await input.locator('option').allTextContents()
+  // Choosing another microphone opens it instead.
+  const other = options.find((o) => o.startsWith('Fake Audio Input'))
+  await input.selectOption({ label: other })
+  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
+  const started = page.waitForRequest((r) => r.url().endsWith('/takes') && r.method() === 'POST')
+  await page.getByLabel('Settings').click()
+  await page.locator('.lanes canvas').click({ position: { x: 600, y: 10 } })
+  await page.keyboard.press('r')
+  const body = (await started).postDataJSON()
+  expect(body.devices).toMatch(new RegExp(`^${other} \\| `))
+  await page.waitForTimeout(800)
+  const finished = page.waitForResponse((r) => r.url().endsWith('/finish'))
+  await page.keyboard.press(' ')
+  await finished
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('takestack.devices')).input)).not.toBe('')
+})
+
+test('calibration offers the same device menus', async ({ page }) => {
+  await page.goto('/#/calibrate')
+  await expect(page.getByLabel('Input', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Output', { exact: true })).toBeVisible()
+})

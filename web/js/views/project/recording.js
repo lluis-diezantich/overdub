@@ -1,6 +1,15 @@
 import { api } from '../../api.js'
 import { h, toast } from '../../dom.js'
-import { checkInput, checkOutput, openStream, outputLabel } from '../../devices.js'
+import { devicePicker } from '../../device-picker.js'
+import {
+  checkInput,
+  checkOutput,
+  deviceChoices,
+  devicesKey,
+  isInterface,
+  openChosen,
+  outputDevice,
+} from '../../devices.js'
 import { setIcon } from '../../icons.js'
 import { preRollFor, TakeRecorder } from '../../recorder.js'
 import { formatTime, secondsPerBeat } from '../../music.js'
@@ -17,6 +26,10 @@ export function recordingPanel(ctx) {
   let busy = false
   // The page was left, perhaps while the camera was still opening.
   let disposed = false
+  // The devices in use (from openChosen) and what was found about them.
+  let devices = null
+  let checks = []
+  const picker = devicePicker((what) => (what === 'output' ? changeOutput() : openDevices()))
 
   const preview = h('video.preview', { muted: true, autoplay: true, playsInline: true })
   const meter = h('div.meter-fill')
@@ -34,33 +47,22 @@ export function recordingPanel(ctx) {
     meter.classList.toggle('hot', level > 0.9)
   }
 
+  // Open the chosen devices, or again after choosing others.
   async function openDevices() {
     try {
-      const opened = await openStream()
-      if (disposed) return opened.getTracks().forEach((t) => t.stop())
-      stream = opened
+      stream?.getTracks().forEach((t) => t.stop())
+      const opened = await openChosen()
+      if (disposed) return opened.stream.getTracks().forEach((t) => t.stop())
+      devices = opened
+      stream = opened.stream
       preview.srcObject = stream
-      await engine.open(stream)
+      await engine.open(stream, { channel: devices.input.channel })
+      await engine.setOutput(devices.output.id).catch(() => {})
       if (disposed) return engine.close()
-      const input = checkInput(stream.getAudioTracks()[0]?.label)
-      const output = checkOutput(await outputLabel())
-      blocked = input.level === 'blocked' || output.level === 'blocked'
-      speakers = output.level === 'speakers'
-      updateMonitor()
-      navigator.mediaDevices.addEventListener('devicechange', checkSpeakers)
-      const warnings = [input, output].filter((c) => c.level !== 'ok').map((c) => h(`li.${c.level}`, c.message))
-      if (!ctx.settings.calibration) {
-        warnings.push(
-          h(
-            'li.unknown',
-            'Not calibrated: new takes will be a little late. ',
-            h('a', { href: '#/calibrate' }, 'Calibrate'),
-          ),
-        )
-      }
-      warn(warnings)
-      recordButton.disabled = blocked
-      if (blocked) recordButton.title = [input, output].find((c) => c.level === 'blocked').message
+      if (!listening) navigator.mediaDevices.addEventListener('devicechange', devicesChanged)
+      listening = true
+      check()
+      picker.show(devices)
     } catch (e) {
       recordButton.disabled = true
       const message =
@@ -70,6 +72,62 @@ export function recordingPanel(ctx) {
       warn([h('li.blocked', message)])
       recordButton.title = message
     }
+  }
+
+  let listening = false
+
+  // The notes on the devices in use: problems, calibration, and monitoring.
+  function check() {
+    const input = checkInput(devices.input.label)
+    const output = checkOutput(devices.output.label)
+    checks = [input, output]
+    blocked = input.level === 'blocked' || output.level === 'blocked'
+    speakers = output.level === 'speakers'
+    recordButton.disabled = blocked
+    recordButton.title = blocked ? checks.find((c) => c.level === 'blocked').message : 'Record (R)'
+    updateMonitor()
+  }
+
+  function notes() {
+    if (!devices) return
+    const items = checks.filter((c) => c.level !== 'ok').map((c) => h(`li.${c.level}`, c.message))
+    const calibrate = h('a', { href: '#/calibrate' }, 'Calibrate')
+    if (!ctx.settings.calibrations?.[devices.key]) {
+      const text = ctx.settings.calibration
+        ? 'Not calibrated with these devices: new takes may be a little off. '
+        : 'Not calibrated: new takes will be a little late. '
+      items.push(h('li.unknown', text, calibrate))
+    }
+    if (state.data.monitor.enabled && isInterface(devices.input.label)) {
+      items.push(
+        h(
+          'li.unknown',
+          `${devices.input.label} has its own monitoring (often a "Direct Monitor" knob or button) with no delay: use it and turn the app's Monitor off.`,
+        ),
+      )
+    }
+    warn(items)
+  }
+
+  // Plugging or unplugging something: the menus follow, and a chosen output that has gone falls back.
+  async function devicesChanged() {
+    if (!devices) return
+    devices.output = await outputDevice(deviceChoices().output)
+    await engine.setOutput(devices.output.id).catch(() => {})
+    check()
+    picker.show(devices)
+  }
+
+  async function changeOutput() {
+    if (!devices) return
+    devices.output = await outputDevice(deviceChoices().output)
+    devices.key = devicesKey(devices.input.label, devices.output.label)
+    try {
+      await engine.setOutput(devices.output.id)
+    } catch (e) {
+      toast(`Couldn't play through that output: ${e.message}`, 'error')
+    }
+    check()
   }
 
   function warn(items) {
@@ -82,12 +140,6 @@ export function recordingPanel(ctx) {
     setIcon(warningButton, 'warning', label)
   }
 
-  // Unplugging the headphones moves the sound to the speakers.
-  async function checkSpeakers() {
-    speakers = checkOutput(await outputLabel()).level === 'speakers'
-    updateMonitor()
-  }
-
   function updateMonitor() {
     const { enabled, volume } = state.data.monitor
     const silent = !stream ? 'devices' : speakers ? 'speakers' : null
@@ -96,6 +148,7 @@ export function recordingPanel(ctx) {
       ctx.monitorSilent = silent
       ctx.renderBar()
     }
+    notes()
   }
 
   function unavailable(message) {
@@ -130,7 +183,7 @@ export function recordingPanel(ctx) {
           player.play(state.data, playFrom, { at, exclude: trackId, excludeFrom: from, loop, click: true, countIn }),
         register: (details) =>
           api
-            .startTake(projectId, { trackId, ...details })
+            .startTake(projectId, { trackId, ...details, devices: devices.key })
             .then((res) => res.takeId)
             .catch((e) => {
               // The server can't take the recording: stop now rather than record something that's lost.
@@ -140,6 +193,7 @@ export function recordingPanel(ctx) {
         send: (takeId, part, at, blob) => api.appendPart(projectId, takeId, part, at, blob),
       })
       ctx.setRecording({ trackId, playAt, punchAt, from, loop, countIn: countIn > 0 })
+      picker.disable(true)
       setIcon(recordButton, 'stop', 'Stop (Space)')
       recordButton.classList.add('on')
     } catch (e) {
@@ -155,6 +209,7 @@ export function recordingPanel(ctx) {
     if (!ctx.recording) return
     busy = true
     ctx.setRecording(null)
+    picker.disable(false)
     setIcon(recordButton, 'record', 'Record (R)')
     recordButton.classList.remove('on')
     recordButton.disabled = true
@@ -194,6 +249,8 @@ export function recordingPanel(ctx) {
 
   return {
     camera: h('div.camera', preview, badge, deviceStatus),
+    // The device menus, shown in Settings.
+    devicePicker: picker.el,
     showProgress,
     meter,
     recordButton,
@@ -204,7 +261,7 @@ export function recordingPanel(ctx) {
     stop,
     dispose() {
       disposed = true
-      navigator.mediaDevices.removeEventListener('devicechange', checkSpeakers)
+      navigator.mediaDevices.removeEventListener('devicechange', devicesChanged)
       stream?.getTracks().forEach((t) => t.stop())
     },
   }
