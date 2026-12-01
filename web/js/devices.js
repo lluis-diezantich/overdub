@@ -36,11 +36,13 @@ export function checkOutput(label) {
 
 // The devices chosen on this laptop (they aren't part of a project): input and output by device id, and
 // for each input with several channels, which one to record: '1', '2'… or 'mix'.
-const CHOICES_KEY = 'takestack.devices'
+const CHOICES_KEY = 'overdub.devices'
 
 export function deviceChoices() {
   try {
-    return { input: '', output: '', channels: {}, ...JSON.parse(localStorage.getItem(CHOICES_KEY)) }
+    // Kept under the app's old name before it was renamed.
+    const stored = localStorage.getItem(CHOICES_KEY) ?? localStorage.getItem('takestack.devices')
+    return { input: '', output: '', channels: {}, ...JSON.parse(stored) }
   } catch {
     return { input: '', output: '', channels: {} }
   }

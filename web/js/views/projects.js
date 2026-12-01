@@ -126,7 +126,7 @@ export async function projectsView(root) {
       'section.projects',
       h(
         'header.bar',
-        h('h1', 'TakeStack'),
+        h('h1', 'Overdub'),
         status,
         h('span.spacer'),
         calibration ? h('a.link', { href: '#/calibrate' }, 'Calibrate again') : null,

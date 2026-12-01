@@ -28,7 +28,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `rm -rf e2e/.data && uv run takestack --port ${PORT} --data e2e/.data`,
+    command: `rm -rf e2e/.data && uv run overdub --port ${PORT} --data e2e/.data`,
     url: `http://localhost:${PORT}/api/status`,
     reuseExistingServer: false,
     timeout: 60_000,

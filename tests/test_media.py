@@ -7,9 +7,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from takestack.jobs import Job, JobFailed
-from takestack.media import SR, compute_peaks, convert_runner, decode, detect_clicks, find_offset, write_wav
-from takestack.store import Store
+from overdub.jobs import Job, JobFailed
+from overdub.media import SR, compute_peaks, convert_runner, decode, detect_clicks, find_offset, write_wav
+from overdub.store import Store
 
 from .conftest import Client
 

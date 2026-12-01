@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from takestack.jobs import Job, JobFailed, Jobs, check_cancelled
+from overdub.jobs import Job, JobFailed, Jobs, check_cancelled
 
 
 def test_jobs_run_in_order_and_report_progress() -> None:

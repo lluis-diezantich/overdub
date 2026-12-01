@@ -46,4 +46,4 @@ export function browserFamily(userAgent) {
 export const RECORDING_BROWSER = 'chrome'
 export const ONLY_IN_CHROME = 'Recording is only accurate in Chrome. Open this page in Chrome to record.'
 export const CHROME_ONLY =
-  'takestack is made for Chrome. In other browsers some things may not work, and recording is turned off.'
+  'Overdub is made for Chrome. In other browsers some things may not work, and recording is turned off.'

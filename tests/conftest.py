@@ -10,9 +10,9 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from takestack.jobs import Job, Jobs
-from takestack.server import App
-from takestack.store import Store, new_id
+from overdub.jobs import Job, Jobs
+from overdub.server import App
+from overdub.store import Store, new_id
 
 
 class Client:

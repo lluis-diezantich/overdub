@@ -40,7 +40,7 @@ export function newTrack(tracks) {
   }
 }
 
-export const historyKey = (projectId) => `takestack.history.${projectId}`
+export const historyKey = (projectId) => `overdub.history.${projectId}`
 
 // Holds the open project and sends changes to the server one at a time, in order.
 export class ProjectState {
@@ -60,7 +60,9 @@ export class ProjectState {
 
   restoreHistory() {
     try {
-      const stored = JSON.parse(localStorage.getItem(this.historyKey))
+      // Kept under the app's old name before it was renamed.
+      const kept = localStorage.getItem(this.historyKey) ?? localStorage.getItem(`takestack.history.${this.data.id}`)
+      const stored = JSON.parse(kept)
       if (stored?.revision === this.data.revision) {
         this.history.past = stored.past
         this.history.future = stored.future

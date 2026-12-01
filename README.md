@@ -1,4 +1,4 @@
-# takestack
+# Overdub
 
 A local app for recording music in layers with video: record a part, record the next one while hearing the first in headphones, and export a split-screen video of all the takes. It runs on a Mac and everything stays on your computer.
 
@@ -16,7 +16,7 @@ Press **?** in a project to see the keys and gestures.
 ## Setup
 
 1. Install [uv](https://docs.astral.sh/uv/) and ffmpeg: `brew install uv ffmpeg`
-2. Start the app: `uv run takestack`
+2. Start the app: `uv run overdub`
 3. Open <http://localhost:8000> in **Chrome** (it has to be `localhost`: browsers only allow the camera and microphone there). Recording only works in Chrome.
 
 Projects are saved in `data/` next to the code. Use `--data <folder>` to keep them elsewhere and `--port` to change the port.
@@ -30,7 +30,7 @@ Use the built-in microphone or a USB sound interface (such as a Focusrite Scarle
 ## Project layout
 
 ```
-takestack/      Python server: storage, API, background jobs, ffmpeg conversion, calibration
+overdub/      Python server: storage, API, background jobs, ffmpeg conversion, calibration
 web/            The page: plain HTML, CSS and JavaScript modules, no build step
 tests/          pytest tests for the server
 e2e/            Playwright tests (Chrome, fake camera and microphone)

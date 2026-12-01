@@ -765,7 +765,7 @@ test('the input and output are chosen in Settings, and recordings name them for 
   const finished = page.waitForResponse((r) => r.url().endsWith('/finish'))
   await page.keyboard.press(' ')
   await finished
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('takestack.devices')).input)).not.toBe('')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('overdub.devices')).input)).not.toBe('')
 })
 
 test('calibration offers the same device menus', async ({ page }) => {

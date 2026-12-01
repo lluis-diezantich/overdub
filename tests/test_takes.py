@@ -9,10 +9,10 @@ from typing import Any
 import numpy as np
 import pytest
 
-from takestack import recording
-from takestack.jobs import Job, JobFailed, Jobs
-from takestack.media import convert_runner
-from takestack.store import MAX_PASSES, Store
+from overdub import recording
+from overdub.jobs import Job, JobFailed, Jobs
+from overdub.media import convert_runner
+from overdub.store import MAX_PASSES, Store
 
 from .conftest import Client, editable, plain, with_track
 
